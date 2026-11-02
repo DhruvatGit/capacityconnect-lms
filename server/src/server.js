@@ -6,6 +6,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { connectDB } from './config/db.js';
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
+import courseRoutes from './routes/course.routes.js';
+import Course from './models/Course.js';
+import { seedCourses } from './seeds/seedCourses.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,19 +56,35 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Primary API Routes
+app.use('/api/courses', courseRoutes);
+
 // Catch-all for unmatched routes
 app.use(notFoundHandler);
 
 // Global error handler
 app.use(errorHandler);
 
-// Connect to MongoDB and start Express server
+// Connect to MongoDB, seed sample data if empty, and start Express server
 const startServer = async () => {
-  await connectDB();
+  const isConnected = await connectDB();
+
+  if (isConnected) {
+    try {
+      const courseCount = await Course.countDocuments();
+      if (courseCount === 0) {
+        console.log('[Server] No courses detected. Populating initial demonstration courses...');
+        await seedCourses();
+      }
+    } catch (seedErr) {
+      console.warn(`[Server] Non-fatal seed check error: ${seedErr.message}`);
+    }
+  }
 
   app.listen(PORT, () => {
     console.log(`[Server] Capacity Connect API is listening on port ${PORT}`);
     console.log(`[Server] Health check URL: http://localhost:${PORT}/api/health`);
+    console.log(`[Server] Courses API: http://localhost:${PORT}/api/courses`);
   });
 };
 
