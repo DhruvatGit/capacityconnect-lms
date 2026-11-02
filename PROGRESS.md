@@ -19,8 +19,8 @@
 ### Milestone 1: Foundation, Organizations & Authentication (Week 1)
 - [x] Initialize repository structure (`/client` with Vite + React + Tailwind, `/server` with Node + Express).
 - [x] Configure MongoDB connection via Mongoose.
-- [ ] Create `Organization` Mongoose model (supporting `institution` and `company` types).
-- [ ] Create `User` Mongoose model with `organizationId` reference and bcrypt password hashing hook.
+- [x] Create `Organization` Mongoose model (supporting `institution` and `company` types).
+- [x] Create `User` Mongoose model with `organizationId` reference and bcrypt password hashing hook.
 - [ ] Implement `GET /api/organizations` and `POST /api/organizations`.
 - [ ] Implement `POST /api/auth/register` (requiring `organizationId`) and `POST /api/auth/login`.
 - [ ] Build JWT verification middleware (`authMiddleware`) packing `userId`, `organizationId`, and `role`.
