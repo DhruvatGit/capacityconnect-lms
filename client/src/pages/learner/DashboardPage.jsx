@@ -119,9 +119,10 @@ export default function DashboardPage({ courses, loading, error, onRetry, onOpen
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500 uppercase tracking-wider font-mono">
-              Topic Mastery
+              Topic Analytics
             </p>
-            <p className="text-2xl font-bold text-slate-900 mt-0.5">82%</p>
+            <p className="text-base font-bold text-indigo-600 mt-0.5">Engine Active</p>
+            <p className="text-[10px] text-slate-400">Preview Mode</p>
           </div>
         </div>
       </div>

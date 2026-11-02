@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
+import { CheckCircle2, X } from 'lucide-react';
 import Sidebar from './components/common/Sidebar';
 import Navbar from './components/common/Navbar';
 import DashboardPage from './pages/learner/DashboardPage';
@@ -15,6 +16,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
+  const [notification, setNotification] = useState(null);
 
   useEffect(() => {
     fetchCoursesList();
@@ -28,7 +30,7 @@ export default function App() {
       if (response && response.success) {
         setCourses(response.data || []);
       } else {
-        setError(response?.message || 'Could not load courses');
+        setError(response?.message || 'Could not load courses from backend');
       }
     } catch (err) {
       console.error('Fetch error:', err);
@@ -42,9 +44,16 @@ export default function App() {
     }
   };
 
-  const handleCourseCreated = (newCourse) => {
-    // Prepend new course to top of list
-    setCourses((prev) => [newCourse, ...prev]);
+  const handleCourseCreated = async (newCourse) => {
+    // Refresh course list directly from MongoDB backend to ensure 100% database sync
+    await fetchCoursesList();
+    // Display concrete success notification
+    setNotification({
+      type: 'success',
+      title: 'Course Created Successfully',
+      message: `"${newCourse.title}" was saved to MongoDB Atlas and added to your curriculum.`,
+    });
+    setTimeout(() => setNotification(null), 6000);
   };
 
   const handleSeedDemo = async () => {
@@ -52,8 +61,15 @@ export default function App() {
       setIsSeeding(true);
       setError('');
       const res = await seedDemoCourses();
-      if (res.success && res.data) {
-        setCourses(res.data);
+      if (res && res.success) {
+        // Re-fetch courses from backend
+        await fetchCoursesList();
+        setNotification({
+          type: 'success',
+          title: 'Curriculum Refreshed',
+          message: 'Sample demonstration courses were synchronized with MongoDB Atlas.',
+        });
+        setTimeout(() => setNotification(null), 5000);
       }
     } catch (err) {
       setError('Failed to seed courses: ' + (err.response?.data?.message || err.message));
@@ -75,6 +91,25 @@ export default function App() {
           onSeedDemo={handleSeedDemo}
           isSeeding={isSeeding}
         />
+
+        {/* Global Toast / Success Notification */}
+        {notification && (
+          <div className="mx-6 sm:mx-8 mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl shadow-sm flex items-start justify-between gap-3 text-emerald-800 animate-fadeIn">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-emerald-900">{notification.title}</p>
+                <p className="text-xs text-emerald-700 mt-0.5">{notification.message}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setNotification(null)}
+              className="text-emerald-500 hover:text-emerald-700 p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Scrollable Viewport */}
         <main className="flex-1 overflow-y-auto p-6 md:p-8">

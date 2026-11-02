@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Course from '../models/Course.js';
 import { seedCourses } from '../seeds/seedCourses.js';
 
@@ -47,6 +48,14 @@ export const getCourses = async (req, res, next) => {
 export const getCourseById = async (req, res, next) => {
   try {
     const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found (invalid ID format)',
+      });
+    }
+
     const course = await Course.findById(id);
 
     if (!course) {

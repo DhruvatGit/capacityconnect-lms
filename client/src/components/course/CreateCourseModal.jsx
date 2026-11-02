@@ -38,6 +38,14 @@ export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) 
       setError('');
       const res = await createCourse(formData);
       if (res.success && res.data) {
+        setFormData({
+          title: '',
+          description: '',
+          category: 'Engineering',
+          instructor: 'Dr. Marcus Allen',
+          level: 'Beginner',
+          duration: '4 weeks',
+        });
         onCourseCreated(res.data);
         onClose();
       } else {

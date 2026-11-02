@@ -223,8 +223,8 @@ export default function CourseDetailPage() {
           </div>
 
           <div className="mt-6 p-3 rounded-lg bg-indigo-50/70 border border-indigo-100 text-[11px] text-indigo-900 leading-relaxed">
-            <span className="font-semibold block mb-0.5">Live Demo Note:</span>
-            Click on any circle below to mark a lesson completed and watch your progress update instantly.
+            <span className="font-semibold block mb-0.5">Prototype Note:</span>
+            Course syllabus and modules are loaded live from MongoDB Atlas. Lesson checkoffs recalculate progress in this view (backend persistent enrollment tracking is scheduled for Milestone 3).
           </div>
         </div>
       </div>
