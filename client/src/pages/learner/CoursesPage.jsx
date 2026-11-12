@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Plus, Filter, BookOpen } from 'lucide-react';
+import { Search, Plus, Filter, BookOpen, X } from 'lucide-react';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -12,6 +12,7 @@ export default function CoursesPage({
   onRetry,
   onOpenCreateModal,
   onSeedDemo,
+  onDeleteCourse,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -70,8 +71,17 @@ export default function CoursesPage({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search by title, instructor, or keywords..."
-            className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+            className="w-full pl-9 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
           />
+          {searchTerm && (
+            <button
+              onClick={() => setSearchTerm('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Category Pills */}
@@ -114,12 +124,29 @@ export default function CoursesPage({
       {/* Course Cards Grid */}
       {loading ? (
         <LoadingSpinner message="Fetching courses from MongoDB..." />
-      ) : filteredCourses.length === 0 ? (
+      ) : courses.length === 0 ? (
         <EmptyState onAddCourse={onOpenCreateModal} onSeedDemo={onSeedDemo} />
+      ) : filteredCourses.length === 0 ? (
+        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-12 text-center max-w-lg mx-auto my-4">
+          <Search className="w-8 h-8 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-sm font-semibold text-slate-900 mb-1">No courses match your search</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            No results for{' '}
+            <span className="font-medium text-slate-700">"{searchTerm || selectedCategory}"</span>.
+            Try a different keyword or category.
+          </p>
+          <button
+            onClick={() => { setSearchTerm(''); setSelectedCategory('All'); }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+            Clear filters
+          </button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredCourses.map((course) => (
-            <CourseCard key={course._id} course={course} />
+            <CourseCard key={course._id} course={course} onDeleteCourse={onDeleteCourse} />
           ))}
         </div>
       )}

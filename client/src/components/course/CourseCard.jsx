@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, BookOpen, User, ArrowRight } from 'lucide-react';
+import { Clock, BookOpen, User, ArrowRight, Trash2, AlertTriangle, X } from 'lucide-react';
 
-export default function CourseCard({ course }) {
+export default function CourseCard({ course, onDeleteCourse }) {
   const {
     _id,
     title,
@@ -16,14 +16,42 @@ export default function CourseCard({ course }) {
     thumbnailUrl,
   } = course;
 
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   // Calculate total lessons across all modules
   const totalLessons = modules.reduce(
     (acc, mod) => acc + (mod.lessons ? mod.lessons.length : 0),
     0
   );
 
+  const handleDeleteClick = (e) => {
+    e.preventDefault(); // prevent Link navigation
+    e.stopPropagation();
+    setShowConfirm(true);
+  };
+
+  const handleConfirmDelete = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!onDeleteCourse) return;
+    setIsDeleting(true);
+    try {
+      await onDeleteCourse(_id, title);
+    } finally {
+      setIsDeleting(false);
+      setShowConfirm(false);
+    }
+  };
+
+  const handleCancelDelete = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setShowConfirm(false);
+  };
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col overflow-hidden group">
+    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col overflow-hidden group relative">
       {/* Thumbnail Header */}
       <div className="relative h-44 bg-slate-100 overflow-hidden shrink-0">
         <img
@@ -46,6 +74,17 @@ export default function CourseCard({ course }) {
             {level}
           </span>
         </div>
+
+        {/* Delete button — visible on hover, only when handler is wired */}
+        {onDeleteCourse && (
+          <button
+            onClick={handleDeleteClick}
+            aria-label={`Delete course: ${title}`}
+            className="absolute top-2.5 right-2.5 p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-red-600 hover:text-white opacity-0 group-hover:opacity-100 transition-all duration-150 backdrop-blur-sm"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         {/* Progress pill on thumbnail */}
         <div className="absolute bottom-2.5 right-3">
@@ -112,6 +151,49 @@ export default function CourseCard({ course }) {
           </Link>
         </div>
       </div>
+
+      {/* Inline confirmation dialog — overlays the card */}
+      {showConfirm && (
+        <div
+          className="absolute inset-0 bg-white/95 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center p-6 z-10 animate-fadeIn"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center mb-3">
+            <AlertTriangle className="w-5 h-5 text-red-500" />
+          </div>
+          <h4 className="text-sm font-bold text-slate-900 text-center mb-1">Delete this course?</h4>
+          <p className="text-xs text-slate-500 text-center mb-5 leading-relaxed">
+            <span className="font-semibold text-slate-700">"{title}"</span> will be permanently
+            removed from MongoDB. This cannot be undone.
+          </p>
+          <div className="flex gap-2 w-full max-w-xs">
+            <button
+              onClick={handleCancelDelete}
+              disabled={isDeleting}
+              className="flex-1 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="flex-1 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-60 flex items-center justify-center gap-1.5"
+            >
+              {isDeleting ? (
+                <>
+                  <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  Deleting…
+                </>
+              ) : (
+                <>
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

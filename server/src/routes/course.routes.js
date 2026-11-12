@@ -3,6 +3,7 @@ import {
   getCourses,
   getCourseById,
   createCourse,
+  deleteCourse,
   triggerSeedCourses,
 } from '../controllers/course.controller.js';
 
@@ -15,6 +16,7 @@ router.post('/seed', triggerSeedCourses);
 
 // Single course routes
 router.get('/:id', getCourseById);
+router.delete('/:id', deleteCourse);
 
 export default router;
 

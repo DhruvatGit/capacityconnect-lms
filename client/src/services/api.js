@@ -28,5 +28,10 @@ export const seedDemoCourses = async () => {
   return response.data;
 };
 
+export const deleteCourse = async (id) => {
+  const response = await api.delete(`/courses/${id}`);
+  return response.data;
+};
+
 export default api;
 

@@ -146,6 +146,47 @@ export const createCourse = async (req, res, next) => {
 };
 
 /**
+ * DELETE /api/courses/:id
+ * Permanently removes a course document from MongoDB by its ObjectId.
+ *
+ * SECURITY NOTE:
+ * This endpoint is currently unauthenticated (prototype stage).
+ * In the production architecture it will require:
+ *   1. Bearer JWT authentication (authMiddleware).
+ *   2. Role check: admin or the course's owning instructor only.
+ *   3. Organization-level scoping to prevent cross-org deletions.
+ */
+export const deleteCourse = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found (invalid ID format)',
+      });
+    }
+
+    const deleted = await Course.findByIdAndDelete(id);
+
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Course "${deleted.title}" deleted successfully`,
+      data: { _id: deleted._id, title: deleted.title },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * POST /api/courses/seed
  * Seed helper to populate initial courses without duplicates.
  */

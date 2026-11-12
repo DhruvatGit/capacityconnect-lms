@@ -8,7 +8,7 @@ import CoursesPage from './pages/learner/CoursesPage';
 import CourseDetailPage from './pages/learner/CourseDetailPage';
 import AnalyticsPage from './pages/learner/AnalyticsPage';
 import CreateCourseModal from './components/course/CreateCourseModal';
-import { getCourses, seedDemoCourses } from './services/api';
+import { getCourses, seedDemoCourses, deleteCourse } from './services/api';
 
 export default function App() {
   const [courses, setCourses] = useState([]);
@@ -54,6 +54,23 @@ export default function App() {
       message: `"${newCourse.title}" was saved to MongoDB Atlas and added to your curriculum.`,
     });
     setTimeout(() => setNotification(null), 6000);
+  };
+
+  const handleDeleteCourse = async (courseId, courseTitle) => {
+    try {
+      const res = await deleteCourse(courseId);
+      if (res && res.success) {
+        await fetchCoursesList();
+        setNotification({
+          type: 'success',
+          title: 'Course Deleted',
+          message: `"${courseTitle}" was permanently removed from MongoDB Atlas.`,
+        });
+        setTimeout(() => setNotification(null), 5000);
+      }
+    } catch (err) {
+      setError('Failed to delete course: ' + (err.response?.data?.message || err.message));
+    }
   };
 
   const handleSeedDemo = async () => {
@@ -125,6 +142,7 @@ export default function App() {
                   onOpenCreateModal={() => setIsCreateModalOpen(true)}
                   onSeedDemo={handleSeedDemo}
                   isSeeding={isSeeding}
+                  onDeleteCourse={handleDeleteCourse}
                 />
               }
             />
@@ -138,6 +156,7 @@ export default function App() {
                   onRetry={fetchCoursesList}
                   onOpenCreateModal={() => setIsCreateModalOpen(true)}
                   onSeedDemo={handleSeedDemo}
+                  onDeleteCourse={handleDeleteCourse}
                 />
               }
             />
