@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, BookOpen, User, ArrowRight, Trash2, AlertTriangle, X } from 'lucide-react';
+import { Clock, BookOpen, User, ArrowRight, Trash2, Edit2, AlertTriangle, X } from 'lucide-react';
 
-export default function CourseCard({ course, onDeleteCourse }) {
+export default function CourseCard({ course, onDeleteCourse, onEditCourse }) {
   const {
     _id,
     title,
@@ -75,16 +75,32 @@ export default function CourseCard({ course, onDeleteCourse }) {
           </span>
         </div>
 
-        {/* Delete button — visible on hover, only when handler is wired */}
-        {onDeleteCourse && (
-          <button
-            onClick={handleDeleteClick}
-            aria-label={`Delete course: ${title}`}
-            className="absolute top-2.5 right-2.5 p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-red-600 hover:text-white opacity-0 group-hover:opacity-100 transition-all duration-150 backdrop-blur-sm"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
+        {/* Action buttons (Edit & Delete) — visible on hover */}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-all duration-150">
+          {onEditCourse && (
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onEditCourse(course);
+              }}
+              aria-label={`Edit course: ${title}`}
+              className="p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-indigo-600 hover:text-white transition-colors backdrop-blur-sm"
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onDeleteCourse && (
+            <button
+              onClick={handleDeleteClick}
+              aria-label={`Delete course: ${title}`}
+              className="p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-red-600 hover:text-white transition-colors backdrop-blur-sm"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
 
         {/* Progress pill on thumbnail */}
         <div className="absolute bottom-2.5 right-3">

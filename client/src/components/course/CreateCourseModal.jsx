@@ -1,8 +1,15 @@
-import React, { useState } from 'react';
-import { X, Plus, Loader2 } from 'lucide-react';
-import { createCourse } from '../../services/api';
+import React, { useState, useEffect } from 'react';
+import { X, Plus, Edit2, Loader2 } from 'lucide-react';
+import { createCourse, updateCourse } from '../../services/api';
 
-export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) {
+export default function CreateCourseModal({
+  isOpen,
+  onClose,
+  onCourseSaved,
+  courseToEdit = null,
+}) {
+  const isEditing = Boolean(courseToEdit && courseToEdit._id);
+
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -10,10 +17,36 @@ export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) 
     instructor: 'Dr. Marcus Allen',
     level: 'Beginner',
     duration: '4 weeks',
+    thumbnailUrl: '',
   });
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (courseToEdit) {
+      setFormData({
+        title: courseToEdit.title || '',
+        description: courseToEdit.description || '',
+        category: courseToEdit.category || 'Engineering',
+        instructor: courseToEdit.instructor || 'Dr. Marcus Allen',
+        level: courseToEdit.level || 'Beginner',
+        duration: courseToEdit.duration || '4 weeks',
+        thumbnailUrl: courseToEdit.thumbnailUrl || '',
+      });
+    } else {
+      setFormData({
+        title: '',
+        description: '',
+        category: 'Engineering',
+        instructor: 'Dr. Marcus Allen',
+        level: 'Beginner',
+        duration: '4 weeks',
+        thumbnailUrl: '',
+      });
+    }
+    setError('');
+  }, [courseToEdit, isOpen]);
 
   if (!isOpen) return null;
 
@@ -36,23 +69,26 @@ export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) 
     try {
       setLoading(true);
       setError('');
-      const res = await createCourse(formData);
+      
+      let res;
+      if (isEditing) {
+        res = await updateCourse(courseToEdit._id, formData);
+      } else {
+        res = await createCourse(formData);
+      }
+
       if (res.success && res.data) {
-        setFormData({
-          title: '',
-          description: '',
-          category: 'Engineering',
-          instructor: 'Dr. Marcus Allen',
-          level: 'Beginner',
-          duration: '4 weeks',
-        });
-        onCourseCreated(res.data);
+        onCourseSaved(res.data, isEditing);
         onClose();
       } else {
-        setError(res.message || 'Failed to create course');
+        setError(res.message || `Failed to ${isEditing ? 'update' : 'create'} course`);
       }
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Server error creating course');
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          `Server error ${isEditing ? 'updating' : 'creating'} course`
+      );
     } finally {
       setLoading(false);
     }
@@ -64,8 +100,14 @@ export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) 
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Add New Course</h3>
-            <p className="text-xs text-slate-500">Create a curriculum entry in MongoDB</p>
+            <h3 className="text-base font-bold text-slate-900">
+              {isEditing ? 'Edit Course' : 'Add New Course'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {isEditing
+                ? 'Update course details in MongoDB'
+                : 'Create a curriculum entry in MongoDB'}
+            </p>
           </div>
           <button
             onClick={onClose}
@@ -172,6 +214,18 @@ export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) 
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Thumbnail / Image URL</label>
+            <input
+              type="url"
+              name="thumbnailUrl"
+              value={formData.thumbnailUrl}
+              onChange={handleChange}
+              placeholder="https://images.unsplash.com/..."
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+            />
+          </div>
+
           {/* Footer Buttons */}
           <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2">
             <button
@@ -187,8 +241,20 @@ export default function CreateCourseModal({ isOpen, onClose, onCourseCreated }) 
               disabled={loading}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-lg shadow-sm shadow-indigo-600/30 transition-all disabled:opacity-50"
             >
-              {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-              <span>{loading ? 'Saving to Database...' : 'Save Course'}</span>
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : isEditing ? (
+                <Edit2 className="w-3.5 h-3.5" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {loading
+                  ? 'Saving to Database...'
+                  : isEditing
+                  ? 'Update Course'
+                  : 'Save Course'}
+              </span>
             </button>
           </div>
         </form>

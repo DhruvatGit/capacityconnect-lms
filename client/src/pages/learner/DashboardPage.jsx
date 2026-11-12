@@ -16,7 +16,17 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import EmptyState from '../../components/common/EmptyState';
 
-export default function DashboardPage({ courses, loading, error, onRetry, onOpenCreateModal, onSeedDemo, isSeeding, onDeleteCourse }) {
+export default function DashboardPage({
+  courses,
+  loading,
+  error,
+  onRetry,
+  onOpenCreateModal,
+  onSeedDemo,
+  isSeeding,
+  onDeleteCourse,
+  onEditCourse,
+}) {
   // Compute aggregate stats from real courses
   const totalCourses = courses.length;
   const avgProgress =
@@ -214,7 +224,12 @@ export default function DashboardPage({ courses, loading, error, onRetry, onOpen
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {courses.slice(0, 3).map((course) => (
-              <CourseCard key={course._id} course={course} onDeleteCourse={onDeleteCourse} />
+              <CourseCard
+                key={course._id}
+                course={course}
+                onDeleteCourse={onDeleteCourse}
+                onEditCourse={onEditCourse}
+              />
             ))}
           </div>
         )}

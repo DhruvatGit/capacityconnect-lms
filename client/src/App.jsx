@@ -15,6 +15,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingCourse, setEditingCourse] = useState(null);
   const [isSeeding, setIsSeeding] = useState(false);
   const [notification, setNotification] = useState(null);
 
@@ -44,16 +45,26 @@ export default function App() {
     }
   };
 
-  const handleCourseCreated = async (newCourse) => {
+  const handleCourseSaved = async (savedCourse, isEditing) => {
     // Refresh course list directly from MongoDB backend to ensure 100% database sync
     await fetchCoursesList();
     // Display concrete success notification
     setNotification({
       type: 'success',
-      title: 'Course Created Successfully',
-      message: `"${newCourse.title}" was saved to MongoDB Atlas and added to your curriculum.`,
+      title: isEditing ? 'Course Updated Successfully' : 'Course Created Successfully',
+      message: `"${savedCourse.title}" was ${isEditing ? 'updated in' : 'saved to'} MongoDB Atlas.`,
     });
     setTimeout(() => setNotification(null), 6000);
+  };
+
+  const handleOpenCreateModal = () => {
+    setEditingCourse(null);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleOpenEditModal = (course) => {
+    setEditingCourse(course);
+    setIsCreateModalOpen(true);
   };
 
   const handleDeleteCourse = async (courseId, courseTitle) => {
@@ -104,7 +115,7 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Navbar */}
         <Navbar
-          onOpenCreateModal={() => setIsCreateModalOpen(true)}
+          onOpenCreateModal={handleOpenCreateModal}
           onSeedDemo={handleSeedDemo}
           isSeeding={isSeeding}
         />
@@ -139,10 +150,11 @@ export default function App() {
                   loading={loading}
                   error={error}
                   onRetry={fetchCoursesList}
-                  onOpenCreateModal={() => setIsCreateModalOpen(true)}
+                  onOpenCreateModal={handleOpenCreateModal}
                   onSeedDemo={handleSeedDemo}
                   isSeeding={isSeeding}
                   onDeleteCourse={handleDeleteCourse}
+                  onEditCourse={handleOpenEditModal}
                 />
               }
             />
@@ -154,9 +166,10 @@ export default function App() {
                   loading={loading}
                   error={error}
                   onRetry={fetchCoursesList}
-                  onOpenCreateModal={() => setIsCreateModalOpen(true)}
+                  onOpenCreateModal={handleOpenCreateModal}
                   onSeedDemo={handleSeedDemo}
                   onDeleteCourse={handleDeleteCourse}
+                  onEditCourse={handleOpenEditModal}
                 />
               }
             />
@@ -166,11 +179,15 @@ export default function App() {
         </main>
       </div>
 
-      {/* Add Course Modal */}
+      {/* Add / Edit Course Modal */}
       <CreateCourseModal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onCourseCreated={handleCourseCreated}
+        onClose={() => {
+          setIsCreateModalOpen(false);
+          setEditingCourse(null);
+        }}
+        onCourseSaved={handleCourseSaved}
+        courseToEdit={editingCourse}
       />
     </div>
   );

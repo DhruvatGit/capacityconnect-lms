@@ -146,6 +146,90 @@ export const createCourse = async (req, res, next) => {
 };
 
 /**
+ * PUT /api/courses/:id
+ * Updates permitted fields of a course in MongoDB.
+ *
+ * SECURITY NOTE:
+ * This endpoint is currently unauthenticated (prototype stage).
+ * In the production architecture it will require:
+ *   1. Bearer JWT authentication (authMiddleware).
+ *   2. Role check: admin or the course's owning instructor only.
+ *   3. Organization-level scoping to prevent cross-org modifications.
+ */
+export const updateCourse = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found (invalid ID format)',
+      });
+    }
+
+    const {
+      title,
+      description,
+      category,
+      instructor,
+      level,
+      duration,
+      thumbnailUrl,
+      isPublished,
+    } = req.body;
+
+    const updateFields = {};
+    if (title !== undefined) {
+      if (!title.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Course title cannot be empty',
+        });
+      }
+      updateFields.title = title.trim();
+    }
+
+    if (description !== undefined) {
+      if (!description.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Course description cannot be empty',
+        });
+      }
+      updateFields.description = description.trim();
+    }
+
+    if (category !== undefined) updateFields.category = category.trim();
+    if (instructor !== undefined) updateFields.instructor = instructor.trim();
+    if (level !== undefined) updateFields.level = level;
+    if (duration !== undefined) updateFields.duration = duration;
+    if (thumbnailUrl !== undefined) updateFields.thumbnailUrl = thumbnailUrl;
+    if (isPublished !== undefined) updateFields.isPublished = Boolean(isPublished);
+
+    const updatedCourse = await Course.findByIdAndUpdate(
+      id,
+      { $set: updateFields },
+      { new: true, runValidators: true }
+    );
+
+    if (!updatedCourse) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Course updated successfully',
+      data: updatedCourse,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * DELETE /api/courses/:id
  * Permanently removes a course document from MongoDB by its ObjectId.
  *
