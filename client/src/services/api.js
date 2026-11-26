@@ -38,5 +38,39 @@ export const deleteCourse = async (id) => {
   return response.data;
 };
 
+// ==========================================
+// Topic-Wise Learning Analytics APIs
+// ==========================================
+
+export const getTopicAnalytics = async (params = {}) => {
+  const response = await api.get('/analytics/topics', { params });
+  return response.data;
+};
+
+export const getAnalyticsSummary = async (params = {}) => {
+  const response = await api.get('/analytics/summary', { params });
+  return response.data;
+};
+
+export const recordTopicProgress = async (data) => {
+  const response = await api.post('/analytics/progress', data);
+  return response.data;
+};
+
+export const recordPracticeAttempt = async (data) => {
+  const response = await api.post('/analytics/practice', data);
+  return response.data;
+};
+
+export const seedDemoAnalytics = async () => {
+  const response = await api.post('/analytics/seed');
+  return response.data;
+};
+
+export const getLearnerAnalytics = async () => {
+  const response = await api.get('/analytics/learner');
+  return response.data;
+};
+
 export default api;
 
