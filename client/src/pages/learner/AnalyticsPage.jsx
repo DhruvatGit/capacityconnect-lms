@@ -50,6 +50,7 @@ export default function AnalyticsPage() {
   const [questionsCorrect, setQuestionsCorrect] = useState(4);
   const [timeSpentMinutes, setTimeSpentMinutes] = useState(15);
   const [isSubmittingPractice, setIsSubmittingPractice] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
     loadInitialData();
@@ -63,17 +64,20 @@ export default function AnalyticsPage() {
     try {
       setLoading(true);
       setError('');
-      // Load courses for course filter dropdown
-      try {
-        const courseRes = await getCourses();
-        if (courseRes && courseRes.success) {
-          setCourses(courseRes.data || []);
-        }
-      } catch (cErr) {
-        console.warn('Non-fatal course fetch notice:', cErr);
-      }
 
+      // Fetch topic data and summary immediately
       await fetchTopicData(true);
+
+      // Fetch course list in the background without blocking analytics render
+      getCourses()
+        .then((courseRes) => {
+          if (courseRes && courseRes.success && courseRes.data) {
+            setCourses(courseRes.data);
+          }
+        })
+        .catch((cErr) => {
+          console.warn('Non-blocking course list notice:', cErr?.message);
+        });
     } catch (err) {
       console.error('Analytics load error:', err);
       setError(
@@ -145,12 +149,27 @@ export default function AnalyticsPage() {
     setQuestionsAttempted(5);
     setQuestionsCorrect(4);
     setTimeSpentMinutes(15);
+    setModalError('');
     setIsModalOpen(true);
   };
 
   const handleSubmitPractice = async (e) => {
     e.preventDefault();
     if (!modalTopic) return;
+    setModalError('');
+
+    const attempted = Number(questionsAttempted);
+    const correct = Number(questionsCorrect);
+    const minutes = Number(timeSpentMinutes);
+
+    if (isNaN(attempted) || attempted <= 0) {
+      setModalError('Please enter at least 1 question attempted.');
+      return;
+    }
+    if (isNaN(correct) || correct < 0 || correct > attempted) {
+      setModalError(`Questions correct must be between 0 and ${attempted}.`);
+      return;
+    }
 
     try {
       setIsSubmittingPractice(true);
@@ -158,24 +177,45 @@ export default function AnalyticsPage() {
         topicId: modalTopic._id,
         courseId: modalTopic.courseId,
         topic: modalTopic.topic,
-        questionsAttempted: Number(questionsAttempted),
-        questionsCorrect: Number(questionsCorrect),
-        timeSpentMinutes: Number(timeSpentMinutes),
+        questionsAttempted: attempted,
+        questionsCorrect: correct,
+        timeSpentMinutes: minutes,
       };
 
       const res = await recordPracticeAttempt(payload);
       if (res && res.success) {
+        // Immediate optimistic update of local topics state
+        if (res.data) {
+          setTopics((prev) =>
+            prev.map((t) =>
+              (t._id && t._id === res.data._id) || (t.topic === res.data.topic)
+                ? { ...t, ...res.data }
+                : t
+            )
+          );
+        }
+
         setIsModalOpen(false);
+
+        // Immediate background refresh of both topics and overall summary KPIs
         await fetchTopicData(false);
+
         setNotification({
           type: 'success',
           title: 'Practice Attempt Recorded',
           message: res.message || `Logged practice for "${modalTopic.topic}". Accuracy recalculated.`,
         });
         setTimeout(() => setNotification(null), 5000);
+      } else {
+        setModalError(res?.message || 'Failed to record practice session.');
       }
     } catch (err) {
-      setError('Failed to log practice session: ' + (err.response?.data?.message || err.message));
+      console.error('Practice submission error:', err);
+      setModalError(
+        err.response?.data?.message ||
+        err.message ||
+        'Failed to log practice session with the server.'
+      );
     } finally {
       setIsSubmittingPractice(false);
     }
@@ -192,6 +232,18 @@ export default function AnalyticsPage() {
       );
     });
   }, [topics, searchQuery]);
+
+  // Derived courses for dropdown when courses collection is empty/offline
+  const availableCourses = useMemo(() => {
+    if (courses.length > 0) return courses;
+    const unique = new Map();
+    topics.forEach((t) => {
+      if (t.courseId && t.courseTitle && !unique.has(String(t.courseId))) {
+        unique.set(String(t.courseId), { _id: t.courseId, title: t.courseTitle });
+      }
+    });
+    return Array.from(unique.values());
+  }, [courses, topics]);
 
   // Color & Badge configuration helper
   const getStatusConfig = (status) => {
@@ -578,7 +630,7 @@ export default function AnalyticsPage() {
               className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="all">All Courses</option>
-              {courses.map((c) => (
+              {availableCourses.map((c) => (
                 <option key={c._id} value={c._id}>
                   {c.title}
                 </option>
@@ -742,6 +794,38 @@ export default function AnalyticsPage() {
               <span className="text-slate-400 block font-mono">TARGET TOPIC</span>
               <span className="font-bold text-slate-900 text-sm">{modalTopic.topic}</span>
               <span className="text-slate-500 block mt-0.5">{modalTopic.courseTitle}</span>
+            </div>
+
+            {modalError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            {/* Live Projection Preview */}
+            <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl text-xs space-y-1.5 font-mono">
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Current Performance:</span>
+                <span className="font-semibold">
+                  {(modalTopic.questionsCorrect || 0)}/{(modalTopic.questionsAttempted || 0)} ({modalTopic.accuracyPercentage || 0}%)
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-indigo-700 font-bold border-t border-indigo-200/60 pt-1.5">
+                <span>Projected Accuracy:</span>
+                <span>
+                  {(modalTopic.questionsCorrect || 0) + Number(questionsCorrect)}/
+                  {(modalTopic.questionsAttempted || 0) + Number(questionsAttempted)} (
+                  {((modalTopic.questionsAttempted || 0) + Number(questionsAttempted)) > 0
+                    ? Math.round(
+                        (((modalTopic.questionsCorrect || 0) + Number(questionsCorrect)) /
+                          ((modalTopic.questionsAttempted || 0) + Number(questionsAttempted))) *
+                          100
+                      )
+                    : 0}
+                  %)
+                </span>
+              </div>
             </div>
 
             <form onSubmit={handleSubmitPractice} className="space-y-4 text-xs">

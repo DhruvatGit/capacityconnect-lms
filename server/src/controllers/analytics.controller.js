@@ -3,10 +3,9 @@ import Course from '../models/Course.js';
 import TopicProgress, { calculateTopicMetrics } from '../models/TopicProgress.js';
 
 /**
- * Built-in fallback demo topic data to guarantee smooth, error-free demonstration
- * even when MongoDB is offline or in disconnected prototyping mode.
+ * Built-in baseline demo topic blueprints used for initial load and reset.
  */
-export const fallbackDemoTopics = [
+export const initialDemoTopics = [
   {
     _id: 'demo-topic-1',
     topic: 'Client-Server Architecture & HTTP',
@@ -106,6 +105,29 @@ export const fallbackDemoTopics = [
 ];
 
 /**
+ * Mutable module-level in-memory store for offline/fallback mode.
+ * Persists updates across GET /api/analytics/topics and GET /api/analytics/summary
+ * during the running session when MongoDB is disconnected.
+ */
+let inMemoryFallbackTopics = JSON.parse(JSON.stringify(initialDemoTopics)).map((t) => ({
+  ...t,
+  lastStudiedAt: new Date(t.lastStudiedAt),
+}));
+
+export const getInMemoryTopics = () => inMemoryFallbackTopics;
+
+export const resetInMemoryTopics = () => {
+  inMemoryFallbackTopics = JSON.parse(JSON.stringify(initialDemoTopics)).map((t) => ({
+    ...t,
+    lastStudiedAt: new Date(t.lastStudiedAt),
+  }));
+  return inMemoryFallbackTopics;
+};
+
+// Backwards-compatible export alias
+export const fallbackDemoTopics = inMemoryFallbackTopics;
+
+/**
  * Generate human-readable insights from topic metrics
  */
 const generateInsights = (topics) => {
@@ -145,18 +167,22 @@ const generateInsights = (topics) => {
   return {
     recommendation,
     topStrength,
-    focusArea: weakest ? {
-      topic: weakest.topic,
-      courseTitle: weakest.courseTitle,
-      accuracyPercentage: weakest.accuracyPercentage,
-      status: weakest.status,
-    } : null,
-    topPerforming: strongest ? {
-      topic: strongest.topic,
-      courseTitle: strongest.courseTitle,
-      accuracyPercentage: strongest.accuracyPercentage,
-      status: strongest.status,
-    } : null,
+    focusArea: weakest
+      ? {
+          topic: weakest.topic,
+          courseTitle: weakest.courseTitle,
+          accuracyPercentage: weakest.accuracyPercentage,
+          status: weakest.status,
+        }
+      : null,
+    topPerforming: strongest
+      ? {
+          topic: strongest.topic,
+          courseTitle: strongest.courseTitle,
+          accuracyPercentage: strongest.accuracyPercentage,
+          status: strongest.status,
+        }
+      : null,
   };
 };
 
@@ -170,8 +196,8 @@ export const getTopicAnalytics = async (req, res, next) => {
     const isDbConnected = mongoose.connection.readyState === 1;
 
     if (!isDbConnected) {
-      // Disconnected / Offline Mode fallback
-      let filtered = [...fallbackDemoTopics];
+      // Disconnected / Offline Mode fallback using live mutable in-memory store
+      let filtered = [...inMemoryFallbackTopics];
       if (courseId && courseId !== 'all') {
         filtered = filtered.filter((t) => String(t.courseId) === String(courseId));
       }
@@ -181,7 +207,7 @@ export const getTopicAnalytics = async (req, res, next) => {
       if (search) {
         const query = search.toLowerCase();
         filtered = filtered.filter(
-          (t) => t.topic.toLowerCase().includes(query) || t.courseTitle.toLowerCase().includes(query)
+          (t) => t.topic.toLowerCase().includes(query) || (t.courseTitle && t.courseTitle.toLowerCase().includes(query))
         );
       }
       return res.status(200).json({
@@ -219,14 +245,12 @@ export const getTopicAnalytics = async (req, res, next) => {
     if (records.length === 0 && (!courseId || courseId === 'all') && !status && !search) {
       const courses = await Course.find();
       if (courses.length > 0) {
-        // Auto-seed initial topic records mapped to courses
         await seedDemoTopicsForCourses(courses, userId);
         records = await TopicProgress.find(filter).sort({ masteryScore: -1 });
       }
     }
 
     if (records.length === 0) {
-      // If still empty (e.g. filtered query returned no results)
       return res.status(200).json({
         success: true,
         count: 0,
@@ -257,7 +281,7 @@ export const getAnalyticsSummary = async (req, res, next) => {
     let topics = [];
 
     if (!isDbConnected) {
-      topics = [...fallbackDemoTopics];
+      topics = [...inMemoryFallbackTopics];
       if (courseId && courseId !== 'all') {
         topics = topics.filter((t) => String(t.courseId) === String(courseId));
       }
@@ -275,7 +299,7 @@ export const getAnalyticsSummary = async (req, res, next) => {
       }
       topics = await TopicProgress.find(filter);
       if (topics.length === 0 && (!courseId || courseId === 'all')) {
-        topics = [...fallbackDemoTopics];
+        topics = [...inMemoryFallbackTopics];
       }
     }
 
@@ -355,26 +379,53 @@ export const recordTopicProgress = async (req, res, next) => {
     }
 
     const isDbConnected = mongoose.connection.readyState === 1;
+
+    // Disconnected in-memory update
     if (!isDbConnected) {
-      // Simulate live update in memory for offline demo
+      const clean = topic.trim().toLowerCase();
+      let target = inMemoryFallbackTopics.find(
+        (t) => t.topic.toLowerCase() === clean && String(t.courseId) === String(courseId)
+      ) || inMemoryFallbackTopics.find((t) => t.topic.toLowerCase() === clean);
+
+      if (!target) {
+        target = {
+          _id: `demo-topic-${Date.now()}`,
+          topic: topic.trim(),
+          courseId: String(courseId),
+          courseTitle: courseTitle || 'Course Topic',
+          completedLessons: 0,
+          totalLessons: 1,
+          questionsAttempted: 0,
+          questionsCorrect: 0,
+          timeSpentMinutes: 0,
+        };
+        inMemoryFallbackTopics.push(target);
+      }
+
+      if (completedLessons !== undefined) target.completedLessons = Math.max(0, Number(completedLessons));
+      if (totalLessons !== undefined) target.totalLessons = Math.max(1, Number(totalLessons));
+      if (questionsAttempted !== undefined) target.questionsAttempted = Math.max(0, Number(questionsAttempted));
+      if (questionsCorrect !== undefined) target.questionsCorrect = Math.max(0, Number(questionsCorrect));
+      if (timeSpentMinutes !== undefined) target.timeSpentMinutes += Math.max(0, Number(timeSpentMinutes));
+      if (courseTitle) target.courseTitle = courseTitle;
+
       const metrics = calculateTopicMetrics({
-        completedLessons: Number(completedLessons) || 0,
-        totalLessons: Number(totalLessons) || 1,
-        questionsAttempted: Number(questionsAttempted) || 0,
-        questionsCorrect: Number(questionsCorrect) || 0,
+        completedLessons: target.completedLessons,
+        totalLessons: target.totalLessons,
+        questionsAttempted: target.questionsAttempted,
+        questionsCorrect: target.questionsCorrect,
       });
+
+      target.completionPercentage = metrics.completionPercentage;
+      target.accuracyPercentage = metrics.accuracyPercentage;
+      target.masteryScore = metrics.masteryScore;
+      target.status = metrics.status;
+      target.lastStudiedAt = new Date();
 
       return res.status(200).json({
         success: true,
-        message: 'Progress recorded (offline demo mode)',
-        data: {
-          topic: topic.trim(),
-          courseId,
-          courseTitle: courseTitle || 'Course Topic',
-          ...metrics,
-          timeSpentMinutes: Number(timeSpentMinutes) || 0,
-          lastStudiedAt: new Date(),
-        },
+        message: 'Progress recorded (in-memory mode)',
+        data: target,
       });
     }
 
@@ -447,6 +498,7 @@ export const recordTopicProgress = async (req, res, next) => {
 /**
  * POST /api/analytics/practice
  * Records an incremental quiz/practice session (e.g. answering 5 questions with 4 correct)
+ * Dynamic and persistent both in MongoDB connected mode and offline in-memory store.
  */
 export const recordPracticeAttempt = async (req, res, next) => {
   try {
@@ -454,17 +506,29 @@ export const recordPracticeAttempt = async (req, res, next) => {
       topicId,
       courseId,
       topic,
-      questionsAttempted = 0,
-      questionsCorrect = 0,
-      timeSpentMinutes = 15,
+      questionsAttempted,
+      totalQuestions,
+      questionsCorrect,
+      correctAnswers,
+      timeSpentMinutes,
+      studyMinutes,
+      minutesSpent,
+      minutes,
       userId = 'demo-learner-1',
     } = req.body;
 
-    const attempted = Math.max(0, Number(questionsAttempted));
-    const correct = Math.min(attempted, Math.max(0, Number(questionsCorrect)));
-    const minutes = Math.max(0, Number(timeSpentMinutes));
+    const attemptedRaw = questionsAttempted !== undefined ? questionsAttempted : totalQuestions;
+    const correctRaw = questionsCorrect !== undefined ? questionsCorrect : correctAnswers;
+    const minutesRaw = timeSpentMinutes !== undefined ? timeSpentMinutes
+      : (studyMinutes !== undefined ? studyMinutes
+      : (minutesSpent !== undefined ? minutesSpent
+      : (minutes !== undefined ? minutes : 15)));
 
-    if (attempted === 0) {
+    const attempted = Math.max(0, Number(attemptedRaw) || 0);
+    const correct = Math.min(attempted, Math.max(0, Number(correctRaw) || 0));
+    const studyMins = Math.max(0, Number(minutesRaw) || 0);
+
+    if (attempted <= 0) {
       return res.status(400).json({
         success: false,
         message: 'questionsAttempted must be greater than 0',
@@ -472,18 +536,66 @@ export const recordPracticeAttempt = async (req, res, next) => {
     }
 
     const isDbConnected = mongoose.connection.readyState === 1;
+
+    // ----------------------------------------------------
+    // Disconnected / Offline Mode (In-Memory Persistence)
+    // ----------------------------------------------------
     if (!isDbConnected) {
+      let target = null;
+      if (topicId) {
+        target = inMemoryFallbackTopics.find((t) => String(t._id) === String(topicId));
+      }
+      if (!target && topic) {
+        const clean = topic.trim().toLowerCase();
+        target = inMemoryFallbackTopics.find(
+          (t) => t.topic.toLowerCase() === clean && (!courseId || String(t.courseId) === String(courseId))
+        ) || inMemoryFallbackTopics.find((t) => t.topic.toLowerCase() === clean);
+      }
+
+      if (!target) {
+        target = {
+          _id: `demo-topic-${Date.now()}`,
+          topic: topic ? topic.trim() : 'General Practice Topic',
+          courseId: courseId ? String(courseId) : 'demo-course-1',
+          courseTitle: 'Curriculum Course',
+          completedLessons: 1,
+          totalLessons: 1,
+          questionsAttempted: 0,
+          questionsCorrect: 0,
+          timeSpentMinutes: 0,
+        };
+        inMemoryFallbackTopics.push(target);
+      }
+
+      // Increment counts
+      target.questionsAttempted = (target.questionsAttempted || 0) + attempted;
+      target.questionsCorrect = (target.questionsCorrect || 0) + correct;
+      target.timeSpentMinutes = (target.timeSpentMinutes || 0) + studyMins;
+      target.lastStudiedAt = new Date();
+
+      // Recalculate metrics deterministically
+      const metrics = calculateTopicMetrics({
+        completedLessons: target.completedLessons || 0,
+        totalLessons: target.totalLessons || 1,
+        questionsAttempted: target.questionsAttempted,
+        questionsCorrect: target.questionsCorrect,
+      });
+
+      target.completionPercentage = metrics.completionPercentage;
+      target.accuracyPercentage = metrics.accuracyPercentage;
+      target.masteryScore = metrics.masteryScore;
+      target.status = metrics.status;
+
       return res.status(200).json({
         success: true,
-        message: `Practice session logged (+${correct}/${attempted} correct, +${minutes} mins). [Offline Demo]`,
-        data: {
-          questionsAttempted: attempted,
-          questionsCorrect: correct,
-          accuracyPercentage: Math.round((correct / attempted) * 100),
-        },
+        message: `Practice session logged (+${correct}/${attempted} correct, +${studyMins} mins). New accuracy: ${target.accuracyPercentage}%.`,
+        data: target,
       });
     }
 
+    // ----------------------------------------------------
+    // MongoDB Connected Mode
+    // ----------------------------------------------------
     let progressRecord = null;
     if (topicId && mongoose.Types.ObjectId.isValid(topicId)) {
       progressRecord = await TopicProgress.findById(topicId);
@@ -496,22 +608,34 @@ export const recordPracticeAttempt = async (req, res, next) => {
     }
 
     if (!progressRecord) {
-      return res.status(404).json({
-        success: false,
-        message: 'Topic progress record not found to update practice attempt',
+      let resolvedCourseTitle = 'Curriculum Topic';
+      if (courseId && mongoose.Types.ObjectId.isValid(courseId)) {
+        const c = await Course.findById(courseId);
+        if (c) resolvedCourseTitle = c.title;
+      }
+      progressRecord = new TopicProgress({
+        userId,
+        courseId: courseId && mongoose.Types.ObjectId.isValid(courseId) ? courseId : new mongoose.Types.ObjectId(),
+        courseTitle: resolvedCourseTitle,
+        topic: (topic || 'General Topic').trim(),
+        totalLessons: 1,
+        completedLessons: 0,
+        questionsAttempted: 0,
+        questionsCorrect: 0,
+        timeSpentMinutes: 0,
       });
     }
 
     progressRecord.questionsAttempted += attempted;
     progressRecord.questionsCorrect += correct;
-    progressRecord.timeSpentMinutes += minutes;
+    progressRecord.timeSpentMinutes += studyMins;
     progressRecord.lastStudiedAt = new Date();
 
     await progressRecord.save();
 
     res.status(200).json({
       success: true,
-      message: `Practice session logged (+${correct}/${attempted} correct, +${minutes} mins). New accuracy: ${progressRecord.accuracyPercentage}%.`,
+      message: `Practice session logged (+${correct}/${attempted} correct, +${studyMins} mins). New accuracy: ${progressRecord.accuracyPercentage}%.`,
       data: progressRecord,
     });
   } catch (error) {
@@ -527,11 +651,12 @@ export const seedDemoAnalytics = async (req, res, next) => {
   try {
     const isDbConnected = mongoose.connection.readyState === 1;
     if (!isDbConnected) {
+      const resetData = resetInMemoryTopics();
       return res.status(200).json({
         success: true,
-        message: 'Seeded demo topics in local fallback state (database offline)',
-        count: fallbackDemoTopics.length,
-        data: fallbackDemoTopics,
+        message: 'Reset demo topics in local fallback state (database offline)',
+        count: resetData.length,
+        data: resetData,
       });
     }
 
@@ -587,7 +712,7 @@ export const getLearnerAnalytics = async (req, res, next) => {
         },
       ];
 
-      topicAccuracy = fallbackDemoTopics.map((t) => ({
+      topicAccuracy = inMemoryFallbackTopics.map((t) => ({
         topic: t.topic,
         accuracy: t.accuracyPercentage,
         totalAttempted: t.questionsAttempted,
