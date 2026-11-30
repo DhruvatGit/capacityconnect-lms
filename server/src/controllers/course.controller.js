@@ -323,6 +323,7 @@ export const updateCourse = async (req, res, next) => {
       duration,
       thumbnailUrl,
       isPublished,
+      modules,
     } = req.body;
 
     const updateFields = {};
@@ -352,6 +353,7 @@ export const updateCourse = async (req, res, next) => {
     if (duration !== undefined) updateFields.duration = duration;
     if (thumbnailUrl !== undefined) updateFields.thumbnailUrl = thumbnailUrl;
     if (isPublished !== undefined) updateFields.isPublished = Boolean(isPublished);
+    if (modules !== undefined && Array.isArray(modules)) updateFields.modules = modules;
 
     const updatedCourse = await Course.findByIdAndUpdate(
       id,

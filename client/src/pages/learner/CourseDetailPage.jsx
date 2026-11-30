@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -8,171 +8,264 @@ import {
   ChevronRight,
   Award,
   FileText,
+  Video,
+  ExternalLink,
+  ClipboardCheck,
+  Play,
+  X,
+  BarChart3,
+  ArrowRight,
 } from 'lucide-react';
-import { getCourseById, getMaterials } from '../../services/api';
+import { getCourseById, getQuizzes, submitQuiz } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import StudyMaterialCard from '../../components/course/StudyMaterialCard';
-import {
-  extractCourseIdentifier,
-  doesMaterialMatchCourse,
-} from '../../utils/materials';
+import { extractCourseIdentifier } from '../../utils/materials';
 
+// ─── Material type badge ──────────────────────────────────────────────────────
+const MAT_META = {
+  lecture_notes: { label: 'Lecture Notes', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  video:         { label: 'Video', color: 'bg-sky-50 text-sky-700 border-sky-200' },
+  slides:        { label: 'Slides', color: 'bg-violet-50 text-violet-700 border-violet-200' },
+  reading:       { label: 'Reading', color: 'bg-amber-50 text-amber-700 border-amber-200' },
+  reference_link:{ label: 'Reference', color: 'bg-slate-100 text-slate-700 border-slate-200' },
+};
+
+function MaterialTypeBadge({ type }) {
+  const m = MAT_META[type] || MAT_META.lecture_notes;
+  return (
+    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${m.color}`}>{m.label}</span>
+  );
+}
+
+// ─── Inline Quiz Runner ───────────────────────────────────────────────────────
+function InlineQuizRunner({ quiz, onClose }) {
+  const [answers, setAnswers] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [err, setErr] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const answersArray = (quiz.questions || []).map((_, idx) =>
+      answers[idx] !== undefined ? answers[idx] : -1
+    );
+    setSubmitting(true);
+    setErr('');
+    try {
+      const res = await submitQuiz(quiz._id, { answers: answersArray, learnerName: 'Dhruv Prakash' });
+      if (res?.success) setResult(res.data);
+      else setErr(res?.message || 'Failed to submit quiz');
+    } catch (e) {
+      setErr(e.response?.data?.message || e.message || 'Failed to submit quiz');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-indigo-200 shadow-sm p-5 space-y-5 mt-3">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <span className="text-[11px] font-mono text-indigo-600 block">Topic Quiz · {quiz.topic}</span>
+          <h4 className="text-sm font-bold text-slate-900 mt-0.5">{quiz.title}</h4>
+        </div>
+        <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {result ? (
+        <div className="space-y-4">
+          {/* Score summary */}
+          <div className={`p-5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${result.passed ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${result.passed ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-rose-600 text-white border-rose-700'}`}>
+                  {result.passed ? 'Passed' : 'Failed'}
+                </span>
+                <span className="text-xs font-mono text-slate-600">Pass: {result.passingScore}%</span>
+              </div>
+              <h3 className="text-xl font-extrabold">Score: {result.percentage}% ({result.score}/{result.totalQuestions} Correct)</h3>
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+                <span className="text-emerald-700 font-semibold">Correct: {result.score}</span>
+                <span className="text-rose-700 font-semibold">Incorrect: {result.incorrectCount ?? (result.totalQuestions - result.score)}</span>
+                {result.topicProgress && (
+                  <span className="text-indigo-700 font-semibold">Mastery: {result.topicProgress.masteryScore}% ({result.topicProgress.status})</span>
+                )}
+              </div>
+            </div>
+            <Link to="/learner/analytics"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm shrink-0 self-start sm:self-center">
+              <BarChart3 className="w-4 h-4" /> View Analytics <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          {/* Per-question review */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-bold text-slate-900">Question-by-Question Review</h4>
+            {(result.results || []).map((r, idx) => {
+              const chosenText = r.selectedOptionText ?? (Array.isArray(r.options) && r.selectedOptionIndex >= 0 ? r.options[r.selectedOptionIndex] : null);
+              const correctText = r.correctOptionText ?? (Array.isArray(r.options) && r.correctOptionIndex >= 0 ? r.options[r.correctOptionIndex] : null);
+              return (
+                <div key={idx} className={`p-4 rounded-xl border text-xs space-y-2.5 ${r.isCorrect ? 'bg-emerald-50/40 border-emerald-200' : 'bg-rose-50/40 border-rose-200'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold text-slate-900 text-sm">{idx + 1}. {r.prompt}</span>
+                    {r.isCorrect
+                      ? <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold shrink-0"><CheckCircle2 className="w-4 h-4" /> Correct</span>
+                      : <span className="inline-flex items-center gap-1 text-rose-700 font-semibold shrink-0"><X className="w-4 h-4" /> Incorrect</span>}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className={`p-2.5 rounded-lg border ${r.isCorrect ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                      <span className="text-[10px] font-mono uppercase font-bold opacity-75 block">Your Answer</span>
+                      <span className="font-semibold">{chosenText || 'Not answered'}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-900">
+                      <span className="text-[10px] font-mono uppercase font-bold opacity-75 block">Correct Answer</span>
+                      <span className="font-semibold">{correctText || 'N/A'}</span>
+                    </div>
+                  </div>
+                  {r.explanation && (
+                    <p className="text-slate-600 bg-white/80 p-2.5 rounded-lg border border-slate-200/60">
+                      <strong>Explanation:</strong> {r.explanation}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex gap-3">
+            <button onClick={() => { setResult(null); setAnswers({}); }}
+              className="px-4 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl">
+              Retake Quiz
+            </button>
+            <button onClick={onClose} className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl">
+              Close
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {err && <p className="text-xs text-red-600 font-semibold">{err}</p>}
+          {(quiz.questions || []).map((q, qIdx) => (
+            <div key={q._id || qIdx} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+              <p className="text-sm font-bold text-slate-900">{qIdx + 1}. {q.prompt}</p>
+              <div className="space-y-2">
+                {(q.options || []).map((opt, optIdx) => {
+                  const sel = answers[qIdx] === optIdx;
+                  return (
+                    <label key={optIdx}
+                      className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer text-xs transition-all ${sel ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-semibold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+                      <input type="radio" name={`q-${qIdx}`} checked={sel} onChange={() => setAnswers((prev) => ({ ...prev, [qIdx]: optIdx }))} className="text-indigo-600" />
+                      <span>{opt}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-xs text-slate-500 font-mono">
+              Answered {Object.keys(answers).length} of {(quiz.questions || []).length} questions
+            </span>
+            <button type="submit" disabled={submitting}
+              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm disabled:opacity-50">
+              {submitting ? 'Grading...' : 'Submit Quiz'}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
 export default function CourseDetailPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openModules, setOpenModules] = useState({});
-  const [materials, setMaterials] = useState([]);
-  const [materialsLoading, setMaterialsLoading] = useState(false);
-  const [materialsError, setMaterialsError] = useState('');
-  const [selectedMaterialTopic, setSelectedMaterialTopic] = useState('All');
+  const [allQuizzes, setAllQuizzes] = useState([]);
+  const [activeQuizForLesson, setActiveQuizForLesson] = useState(null); // { mIdx, lIdx }
 
-  useEffect(() => {
-    fetchCourse();
-  }, [id]);
-
-  const fetchCourseMaterials = async (courseData) => {
-    try {
-      setMaterialsLoading(true);
-      setMaterialsError('');
-      const targetCourseId = extractCourseIdentifier(courseData) || id;
-      const res = await getMaterials({ courseId: targetCourseId });
-      if (res?.success) {
-        const list = Array.isArray(res.data) ? res.data : [];
-        setMaterials(
-          list.filter((mat) => doesMaterialMatchCourse(mat, courseData, id))
-        );
-      } else {
-        setMaterials([]);
-        setMaterialsError(res?.message || 'Failed to load study materials');
-      }
-    } catch (err) {
-      setMaterials([]);
-      setMaterialsError(
-        err.response?.data?.message || err.message || 'Failed to load study materials'
-      );
-    } finally {
-      setMaterialsLoading(false);
-    }
-  };
+  useEffect(() => { fetchCourse(); }, [id]);
 
   const fetchCourse = async () => {
     try {
       setLoading(true);
       setError('');
-      setSelectedMaterialTopic('All');
       const res = await getCourseById(id);
       if (res.success && res.data) {
         setCourse(res.data);
-        // Expand all modules by default
         const initialOpen = {};
-        (res.data.modules || []).forEach((_, idx) => {
-          initialOpen[idx] = true;
-        });
+        (res.data.modules || []).forEach((_, idx) => { initialOpen[idx] = true; });
         setOpenModules(initialOpen);
-        await fetchCourseMaterials(res.data);
       } else {
         setError('Course not found');
       }
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Failed to load course details');
+      setError(err.response?.data?.message || err.message || 'Failed to load course');
     } finally {
       setLoading(false);
     }
   };
 
-  const toggleModule = (idx) => {
-    setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
-  };
+  useEffect(() => {
+    if (!course) return;
+    getQuizzes({ role: 'learner' })
+      .then((r) => { if (r?.success) setAllQuizzes(r.data || []); })
+      .catch(() => {});
+  }, [course]);
 
-  // Interactive lesson completion toggle (live demo feature)
+  const toggleModule = (idx) => setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
+
   const toggleLessonCompletion = (moduleIdx, lessonIdx) => {
     if (!course) return;
     const updatedModules = [...course.modules];
-    const targetLesson = updatedModules[moduleIdx].lessons[lessonIdx];
-    targetLesson.isCompleted = !targetLesson.isCompleted;
-
-    // Recalculate progress percentage
-    let total = 0;
-    let completed = 0;
-    updatedModules.forEach((m) => {
-      (m.lessons || []).forEach((l) => {
-        total++;
-        if (l.isCompleted) completed++;
-      });
-    });
-
+    const target = updatedModules[moduleIdx].lessons[lessonIdx];
+    target.isCompleted = !target.isCompleted;
+    let total = 0, completed = 0;
+    updatedModules.forEach((m) => { (m.lessons || []).forEach((l) => { total++; if (l.isCompleted) completed++; }); });
     const newProgress = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    setCourse((prev) => ({
-      ...prev,
-      progress: newProgress,
-      modules: updatedModules,
-    }));
+    setCourse((prev) => ({ ...prev, progress: newProgress, modules: updatedModules }));
   };
 
-  if (loading) {
-    return <LoadingSpinner message="Loading course details..." />;
-  }
-
+  if (loading) return <LoadingSpinner message="Loading course details..." />;
   if (error || !course) {
     return (
       <div className="space-y-4">
-        <Link
-          to="/learner/courses"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Catalog</span>
+        <Link to="/learner/courses" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-600 transition-colors">
+          <ArrowLeft className="w-4 h-4" /> Back to Course Catalog
         </Link>
         <ErrorBanner message={error || 'Course not found'} onRetry={fetchCourse} />
       </div>
     );
   }
 
-  const {
-    title,
-    description,
-    category,
-    instructor,
-    level,
-    duration,
-    progress = 0,
-    modules = [],
-    thumbnailUrl,
-  } = course;
-
-  const totalLessons = modules.reduce(
-    (acc, m) => acc + (m.lessons ? m.lessons.length : 0),
-    0
-  );
-  const completedLessons = modules.reduce(
-    (acc, m) =>
-      acc + (m.lessons ? m.lessons.filter((l) => l.isCompleted).length : 0),
-    0
-  );
+  const { title, description, category, instructor, level, duration, progress = 0, modules = [] } = course;
+  const totalLessons = modules.reduce((acc, m) => acc + (m.lessons ? m.lessons.length : 0), 0);
+  const completedLessons = modules.reduce((acc, m) => acc + (m.lessons ? m.lessons.filter((l) => l.isCompleted).length : 0), 0);
   const courseIdentifier = extractCourseIdentifier(course) || id;
-  const materialTopics = [
-    'All',
-    ...Array.from(new Set(materials.map((m) => m.topic).filter(Boolean))),
-  ];
-  const visibleMaterials =
-    selectedMaterialTopic === 'All'
-      ? materials
-      : materials.filter((m) => m.topic === selectedMaterialTopic);
+
+  // Helper: find a quiz for a lesson (by quizId first, then topic match)
+  const findQuizForLesson = (lesson) => {
+    if (!lesson) return null;
+    if (lesson.quizId) {
+      const byId = allQuizzes.find((q) => String(q._id) === String(lesson.quizId));
+      if (byId) return byId;
+    }
+    if (lesson.topic) {
+      return allQuizzes.find((q) => q.topic === lesson.topic) || null;
+    }
+    return null;
+  };
 
   return (
     <div className="space-y-8 animate-fadeIn max-w-6xl mx-auto pb-12">
       {/* Back Link */}
-      <Link
-        to="/learner/courses"
-        className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-600 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Course Catalog</span>
+      <Link to="/learner/courses" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-600 transition-colors">
+        <ArrowLeft className="w-4 h-4" /> Back to Course Catalog
       </Link>
 
       {/* Hero Header */}
@@ -180,24 +273,12 @@ export default function CourseDetailPage() {
         <div className="lg:col-span-2 p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="px-2.5 py-0.5 text-xs font-semibold bg-indigo-50 text-indigo-700 rounded-full border border-indigo-100">
-                {category}
-              </span>
-              <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 rounded-full">
-                {level} Level
-              </span>
-              <span className="px-2.5 py-0.5 text-xs font-mono font-medium text-slate-500">
-                {duration}
-              </span>
+              <span className="px-2.5 py-0.5 text-xs font-semibold bg-indigo-50 text-indigo-700 rounded-full border border-indigo-100">{category}</span>
+              <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 rounded-full">{level} Level</span>
+              <span className="px-2.5 py-0.5 text-xs font-mono font-medium text-slate-500">{duration}</span>
             </div>
-
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-3">
-              {title}
-            </h1>
-
-            <p className="text-slate-600 text-sm leading-relaxed mb-6">
-              {description}
-            </p>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-3">{title}</h1>
+            <p className="text-slate-600 text-sm leading-relaxed mb-6">{description}</p>
           </div>
 
           <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
@@ -210,87 +291,66 @@ export default function CourseDetailPage() {
                 <p className="text-[11px] text-slate-500">Lead Faculty Instructor</p>
               </div>
             </div>
-
-            <button
-              onClick={() => navigate(`/learner/quizzes?courseId=${courseIdentifier}`)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-600/30 transition-all"
-            >
-              <Award className="w-4 h-4" />
-              <span>Take Topic Quiz</span>
-            </button>
+            <Link to={`/learner/quizzes?courseId=${courseIdentifier}`}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-600/30 transition-all">
+              <Award className="w-4 h-4" /> All Course Quizzes
+            </Link>
           </div>
         </div>
 
-        {/* Hero Sidebar / Progress Preview */}
+        {/* Progress Sidebar */}
         <div className="bg-slate-50 p-6 sm:p-8 border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">
-              Your Course Progress
-            </h3>
-
+            <h3 className="text-sm font-bold text-slate-900 mb-4">Your Course Progress</h3>
             <div className="space-y-2 mb-4">
               <div className="flex justify-between text-xs">
                 <span className="text-slate-500">Completed Lessons</span>
-                <span className="font-mono font-bold text-slate-800">
-                  {completedLessons} / {totalLessons}
-                </span>
+                <span className="font-mono font-bold text-slate-800">{completedLessons} / {totalLessons}</span>
               </div>
               <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500 rounded-full transition-all duration-300"
-                  style={{ width: `${progress}%` }}
-                />
+                <div className="h-full bg-emerald-500 rounded-full transition-all duration-300" style={{ width: `${progress}%` }} />
               </div>
-              <p className="text-right text-[11px] font-mono text-emerald-600 font-semibold">
-                {progress}% Syllabus Complete
-              </p>
+              <p className="text-right text-[11px] font-mono text-emerald-600 font-semibold">{progress}% Complete</p>
             </div>
 
             <div className="space-y-2 text-xs text-slate-600 pt-4 border-t border-slate-200">
               <div className="flex items-center justify-between">
-                <span>Modules Included:</span>
+                <span>Modules:</span>
                 <span className="font-semibold text-slate-900">{modules.length}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Total Study Units:</span>
-                <span className="font-semibold text-slate-900">{totalLessons} lessons</span>
+                <span>Total Lessons:</span>
+                <span className="font-semibold text-slate-900">{totalLessons}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Study Materials:</span>
-                <a
-                  href="#study-materials"
-                  className="font-semibold text-indigo-600 hover:text-indigo-800"
-                >
-                  {materials.length} resource{materials.length !== 1 ? 's' : ''}
-                </a>
+                <span>Videos Available:</span>
+                <span className="font-semibold text-sky-700">
+                  {modules.reduce((a, m) => a + (m.lessons || []).filter((l) => l.videoUrl).length, 0)}
+                </span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Assessment Status:</span>
-                <span className="font-semibold text-emerald-600">MCQ Ready</span>
+                <span>Topic Quizzes:</span>
+                <span className="font-semibold text-indigo-700">
+                  {modules.reduce((a, m) => a + (m.lessons || []).filter((l) => findQuizForLesson(l)).length, 0)}
+                </span>
               </div>
             </div>
           </div>
-
-
         </div>
       </div>
 
-      {/* Course Curriculum Modules & Lessons */}
+      {/* Course Curriculum — topic-bundled */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              Course Syllabus & Modules
-            </h2>
-            <p className="text-xs text-slate-500">
-              Expand sections to inspect individual learning items and associated topic tags.
-            </p>
-          </div>
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Course Syllabus & Topics</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Each topic includes its video lecture, notes, and an inline quiz — all in one place.
+          </p>
         </div>
 
         {modules.length === 0 ? (
           <div className="p-8 text-center bg-white border border-slate-200 rounded-xl text-slate-500 text-xs">
-            No modules have been configured for this course yet.
+            No modules configured for this course yet.
           </div>
         ) : (
           <div className="space-y-3">
@@ -300,80 +360,110 @@ export default function CourseDetailPage() {
               const moduleCompleted = moduleLessons.filter((l) => l.isCompleted).length;
 
               return (
-                <div
-                  key={module._id || mIdx}
-                  className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
-                >
-                  {/* Module Accordion Header */}
+                <div key={module._id || mIdx} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                  {/* Module accordion header */}
                   <button
                     onClick={() => toggleModule(mIdx)}
                     className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      {isOpen ? (
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
-                      )}
+                      {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          {module.title}
-                        </h3>
+                        <h3 className="text-sm font-bold text-slate-900">{module.title}</h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          {moduleLessons.length} lessons • {moduleCompleted} completed
+                          {moduleLessons.length} topics · {moduleCompleted} completed
                         </p>
                       </div>
                     </div>
-
-                    <span className="text-xs font-mono font-medium text-slate-400">
-                      {moduleCompleted}/{moduleLessons.length}
-                    </span>
+                    <span className="text-xs font-mono font-medium text-slate-400">{moduleCompleted}/{moduleLessons.length}</span>
                   </button>
 
-                  {/* Lessons List */}
                   {isOpen && (
-                    <div className="px-5 pb-4 pt-1 divide-y divide-slate-100">
-                      {moduleLessons.map((lesson, lIdx) => (
-                        <div
-                          key={lesson._id || lIdx}
-                          className="py-3 flex items-center justify-between gap-4 group"
-                        >
-                          <div className="flex items-center gap-3 flex-1">
-                            <button
-                              onClick={() => toggleLessonCompletion(mIdx, lIdx)}
-                              className="text-slate-400 hover:text-emerald-600 transition-colors shrink-0"
-                              title="Toggle lesson completion"
-                            >
-                              {lesson.isCompleted ? (
-                                <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                              ) : (
-                                <Circle className="w-5 h-5 text-slate-300 group-hover:text-slate-400" />
-                              )}
-                            </button>
+                    <div className="divide-y divide-slate-100">
+                      {moduleLessons.map((lesson, lIdx) => {
+                        const quiz = findQuizForLesson(lesson);
+                        const isActiveQuiz = activeQuizForLesson?.mIdx === mIdx && activeQuizForLesson?.lIdx === lIdx;
 
-                            <div className="flex-1">
-                              <span
-                                className={`text-xs font-medium ${
-                                  lesson.isCompleted
-                                    ? 'text-slate-400 line-through'
-                                    : 'text-slate-800'
-                                }`}
-                              >
-                                {lesson.title}
-                              </span>
+                        return (
+                          <div key={lesson._id || lIdx} className="px-5 py-4 space-y-3">
+                            {/* Lesson title row */}
+                            <div className="flex items-center justify-between gap-4 group">
+                              <div className="flex items-center gap-3 flex-1">
+                                <button
+                                  onClick={() => toggleLessonCompletion(mIdx, lIdx)}
+                                  className="text-slate-400 hover:text-emerald-600 transition-colors shrink-0"
+                                  title="Toggle lesson completion"
+                                >
+                                  {lesson.isCompleted
+                                    ? <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                                    : <Circle className="w-5 h-5 text-slate-300 group-hover:text-slate-400" />}
+                                </button>
+                                <div className="flex-1 min-w-0">
+                                  <span className={`text-xs font-bold block ${lesson.isCompleted ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                                    {lesson.title}
+                                  </span>
+                                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                    {lesson.topic && (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-600">{lesson.topic}</span>
+                                    )}
+                                    <span className="text-[11px] font-mono text-slate-400">{lesson.duration || '15 mins'}</span>
+                                    {lesson.materialType && <MaterialTypeBadge type={lesson.materialType} />}
+                                  </div>
+                                </div>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-slate-100 text-slate-600">
-                              {lesson.topic || 'General'}
-                            </span>
-                            <span className="text-[11px] font-mono text-slate-400">
-                              {lesson.duration || '15 mins'}
-                            </span>
+                            {/* Bundled content row: video + notes + quiz */}
+                            {(lesson.videoUrl || lesson.content || lesson.resourceUrl || quiz) && (
+                              <div className="ml-8 space-y-2">
+                                {/* Video link */}
+                                {lesson.videoUrl && (
+                                  <a href={lesson.videoUrl} target="_blank" rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-2 px-3 py-2 bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold rounded-lg hover:bg-sky-100 transition-colors group/vid">
+                                    <Video className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                    <span className="truncate max-w-xs">{lesson.videoTitle || 'Watch Video Lecture'}</span>
+                                    <ExternalLink className="w-3 h-3 text-sky-400 opacity-0 group-hover/vid:opacity-100" />
+                                  </a>
+                                )}
+
+                                {/* Notes / content */}
+                                {lesson.content && (
+                                  <div className="p-3 bg-indigo-50/60 border border-indigo-100 rounded-lg">
+                                    <div className="flex items-center gap-1.5 mb-1">
+                                      <FileText className="w-3 h-3 text-indigo-500" />
+                                      <span className="text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">Topic Notes</span>
+                                    </div>
+                                    <p className="text-xs text-slate-700 leading-relaxed">{lesson.content}</p>
+                                    {lesson.resourceUrl && (
+                                      <a href={lesson.resourceUrl} target="_blank" rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 mt-2 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900">
+                                        <ExternalLink className="w-3 h-3" /> Open Resource
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* Quiz button / inline quiz runner */}
+                                {quiz && !isActiveQuiz && (
+                                  <button
+                                    onClick={() => setActiveQuizForLesson({ mIdx, lIdx })}
+                                    className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold rounded-lg hover:bg-emerald-100 transition-colors"
+                                  >
+                                    <Play className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    Take Topic Quiz · {quiz.title}
+                                  </button>
+                                )}
+                                {quiz && isActiveQuiz && (
+                                  <InlineQuizRunner
+                                    quiz={quiz}
+                                    onClose={() => setActiveQuizForLesson(null)}
+                                  />
+                                )}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -382,71 +472,6 @@ export default function CourseDetailPage() {
           </div>
         )}
       </section>
-
-      {/* Study Materials & Resources */}
-      <section id="study-materials" className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              Study Materials & Resources
-            </h2>
-            <p className="text-xs text-slate-500">
-              Instructor-published lecture notes, videos, slides, and reference guides for this course.
-            </p>
-          </div>
-
-          {materialTopics.length > 2 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-              {materialTopics.map((topicName) => (
-                <button
-                  key={topicName}
-                  type="button"
-                  onClick={() => setSelectedMaterialTopic(topicName)}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    selectedMaterialTopic === topicName
-                      ? 'bg-indigo-600 text-white font-semibold'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {topicName}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {materialsError && (
-          <ErrorBanner
-            message={materialsError}
-            onRetry={() => fetchCourseMaterials(course)}
-          />
-        )}
-
-        {materialsLoading ? (
-          <LoadingSpinner message="Loading course study materials..." />
-        ) : visibleMaterials.length === 0 ? (
-          <div className="p-8 text-center bg-white border border-dashed border-slate-300 rounded-xl space-y-2">
-            <FileText className="w-7 h-7 text-slate-300 mx-auto" />
-            <p className="text-xs font-semibold text-slate-700">
-              No study materials published for this course yet
-            </p>
-            <p className="text-[11px] text-slate-500">
-              Lecture notes, videos, and slides added by your instructor will appear here automatically.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {visibleMaterials.map((mat) => (
-              <StudyMaterialCard
-                key={mat._id || mat.id}
-                material={mat}
-                accentColor="indigo"
-              />
-            ))}
-          </div>
-        )}
-      </section>
     </div>
   );
 }
-

@@ -1,174 +1,467 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   Plus,
   Edit2,
+  Save,
+  X,
   FileText,
   ClipboardCheck,
   ChevronDown,
   ChevronRight,
   Layers,
   BookOpen,
+  Video,
+  ExternalLink,
+  Trash2,
+  CheckCircle2,
+  PlusCircle,
 } from 'lucide-react';
 import {
   getCourseById,
-  getMaterials,
   getQuizzes,
+  updateCourse,
+  createMaterial,
+  createQuiz,
   deleteMaterial,
+  deleteQuiz,
 } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import StudyMaterialCard from '../../components/course/StudyMaterialCard';
-import {
-  extractCourseIdentifier,
-  doesMaterialMatchCourse,
-} from '../../utils/materials';
+import { extractCourseIdentifier } from '../../utils/materials';
 
-export default function InstructorCourseDetailPage({
-  onEditCourse,
-  coursesVersion = 0,
-}) {
+// ─── helpers ─────────────────────────────────────────────────────────────────
+const MAT_TYPES = [
+  { value: 'lecture_notes', label: 'Lecture Notes' },
+  { value: 'video', label: 'Video Lecture' },
+  { value: 'slides', label: 'Slides / Deck' },
+  { value: 'reading', label: 'Reading' },
+  { value: 'reference_link', label: 'Reference Link' },
+];
+
+const emptyLesson = () => ({
+  title: '',
+  duration: '15 mins',
+  topic: '',
+  videoUrl: '',
+  videoTitle: '',
+  content: '',
+  materialType: 'lecture_notes',
+  resourceUrl: '',
+  quizId: '',
+  isCompleted: false,
+});
+
+const emptyModule = () => ({ title: '', order: 0, lessons: [emptyLesson()] });
+
+function TopicBundleEditor({ lesson, courseId, courseTitle, topic, quizzes, onSaveLesson, onDeleteLesson }) {
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ ...lesson });
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+  const [showQuizBuilder, setShowQuizBuilder] = useState(false);
+
+  const matchedQuiz = quizzes.find(
+    (q) => String(q._id) === String(lesson.quizId) || q.topic === lesson.topic
+  );
+
+  const handleSave = async () => {
+    if (!form.title.trim()) { setErr('Lesson title is required'); return; }
+    setSaving(true);
+    setErr('');
+    try {
+      await onSaveLesson(form);
+      setEditing(false);
+    } catch (e) {
+      setErr(e.message || 'Failed to save lesson');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <div className="border border-emerald-300 bg-emerald-50/40 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-emerald-800">Edit Topic: {form.title || 'New Lesson'}</span>
+          <button onClick={() => { setEditing(false); setForm({ ...lesson }); }} className="p-1 text-slate-400 hover:text-slate-600">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {err && <p className="text-xs text-red-600 font-semibold">{err}</p>}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="sm:col-span-2">
+            <label className="font-semibold text-slate-700 block mb-1">Lesson / Topic Title *</label>
+            <input
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="e.g. HTTP Request & Response Anatomy"
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Topic Tag</label>
+            <input
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              value={form.topic}
+              onChange={(e) => setForm({ ...form, topic: e.target.value })}
+              placeholder="e.g. Networking"
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Duration</label>
+            <input
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              value={form.duration}
+              onChange={(e) => setForm({ ...form, duration: e.target.value })}
+              placeholder="e.g. 20 mins"
+            />
+          </div>
+        </div>
+
+        {/* Video Lecture */}
+        <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-3 text-xs">
+          <p className="font-bold text-slate-800 flex items-center gap-1.5"><Video className="w-3.5 h-3.5 text-sky-600" /> Video Lecture</p>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Video Title</label>
+            <input
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400"
+              value={form.videoTitle}
+              onChange={(e) => setForm({ ...form, videoTitle: e.target.value })}
+              placeholder="e.g. Video Lecture: HTTP Deep Dive"
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Video URL</label>
+            <input
+              type="url"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400"
+              value={form.videoUrl}
+              onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
+              placeholder="https://youtube.com/watch?v=..."
+            />
+          </div>
+        </div>
+
+        {/* Notes / Study Material */}
+        <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-3 text-xs">
+          <p className="font-bold text-slate-800 flex items-center gap-1.5"><FileText className="w-3.5 h-3.5 text-indigo-600" /> Topic Notes & Material</p>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Material Type</label>
+            <select
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              value={form.materialType}
+              onChange={(e) => setForm({ ...form, materialType: e.target.value })}
+            >
+              {MAT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Notes / Summary Content</label>
+            <textarea
+              rows="3"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              value={form.content}
+              onChange={(e) => setForm({ ...form, content: e.target.value })}
+              placeholder="Key takeaways, lecture notes, or study instructions..."
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Resource URL (optional)</label>
+            <input
+              type="url"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              value={form.resourceUrl}
+              onChange={(e) => setForm({ ...form, resourceUrl: e.target.value })}
+              placeholder="https://docs.example.com/..."
+            />
+          </div>
+        </div>
+
+        {/* Quiz reference */}
+        {matchedQuiz ? (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
+            <p className="font-bold text-emerald-800 flex items-center gap-1.5 mb-1"><ClipboardCheck className="w-3.5 h-3.5" /> Topic Quiz Linked</p>
+            <p className="text-emerald-700 font-medium">{matchedQuiz.title}</p>
+            <p className="text-emerald-600">{matchedQuiz.questions?.length} questions · Pass: {matchedQuiz.passingScore}%</p>
+          </div>
+        ) : (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+            <ClipboardCheck className="w-3.5 h-3.5 inline mr-1 text-slate-400" />
+            No quiz linked to this topic. Create one in the{' '}
+            <Link to="/instructor/quizzes" className="text-indigo-600 underline font-semibold">Quiz Builder</Link> with the matching topic tag.
+          </div>
+        )}
+
+        <div className="flex items-center gap-3 pt-1">
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {saving ? 'Saving...' : 'Save Lesson'}
+          </button>
+          <button
+            onClick={() => { setEditing(false); setForm({ ...lesson }); }}
+            className="px-3 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onDeleteLesson}
+            className="ml-auto inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Compact display mode
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      {/* Lesson header */}
+      <div className="px-5 py-3.5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <span className={`w-2 h-2 rounded-full shrink-0 ${lesson.isCompleted ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+          <div className="min-w-0">
+            <span className="text-xs font-bold text-slate-900 block truncate">{lesson.title}</span>
+            <div className="flex items-center gap-2 mt-0.5">
+              {lesson.topic && (
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-indigo-50 text-indigo-700">{lesson.topic}</span>
+              )}
+              <span className="text-[11px] font-mono text-slate-400">{lesson.duration}</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {lesson.videoUrl && <Video className="w-3.5 h-3.5 text-sky-500" title="Has video" />}
+          {lesson.content && <FileText className="w-3.5 h-3.5 text-indigo-500" title="Has notes" />}
+          {matchedQuiz && <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" title="Has quiz" />}
+          <button
+            onClick={() => setEditing(true)}
+            className="ml-1 p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+            title="Edit this topic"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Inline bundle preview */}
+      {(lesson.videoUrl || lesson.content || matchedQuiz) && (
+        <div className="border-t border-slate-100 px-5 py-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {lesson.videoUrl ? (
+            <a href={lesson.videoUrl} target="_blank" rel="noopener noreferrer"
+               className="flex items-center gap-2 text-[11px] text-sky-700 font-semibold hover:text-sky-900 group">
+              <Video className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+              <span className="truncate">{lesson.videoTitle || 'Watch Video'}</span>
+              <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-100" />
+            </a>
+          ) : (
+            <span className="text-[11px] text-slate-300 italic">No video</span>
+          )}
+          {lesson.content ? (
+            <span className="text-[11px] text-indigo-700 flex items-center gap-1.5 font-medium truncate">
+              <FileText className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
+              <span className="truncate">{lesson.content.slice(0, 55)}{lesson.content.length > 55 ? '...' : ''}</span>
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-300 italic">No notes</span>
+          )}
+          {matchedQuiz ? (
+            <span className="text-[11px] text-emerald-700 flex items-center gap-1.5 font-semibold">
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+              {matchedQuiz.title.slice(0, 32)}{matchedQuiz.title.length > 32 ? '...' : ''}
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-300 italic">No quiz linked</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddModulePanel({ courseId, courseIdentifier, courseTitle, onAdded }) {
+  const [open, setOpen] = useState(false);
+  const [moduleTitle, setModuleTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  const handleAdd = async () => {
+    if (!moduleTitle.trim()) { setErr('Module title is required'); return; }
+    setSaving(true);
+    setErr('');
+    try {
+      await onAdded(moduleTitle.trim());
+      setModuleTitle('');
+      setOpen(false);
+    } catch (e) {
+      setErr(e.message || 'Failed to add module');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="w-full py-3 border-2 border-dashed border-slate-200 hover:border-emerald-400 text-xs font-semibold text-slate-500 hover:text-emerald-700 rounded-xl transition-colors flex items-center justify-center gap-2"
+      >
+        <PlusCircle className="w-4 h-4" /> Add New Module
+      </button>
+    );
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-emerald-300 p-4 space-y-3">
+      <p className="text-xs font-bold text-slate-900">New Module</p>
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      <input
+        autoFocus
+        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        value={moduleTitle}
+        onChange={(e) => setModuleTitle(e.target.value)}
+        placeholder="e.g. Module 4: Security & Authentication"
+        onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+      />
+      <div className="flex gap-2">
+        <button onClick={handleAdd} disabled={saving}
+          className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50">
+          {saving ? 'Adding...' : 'Add Module'}
+        </button>
+        <button onClick={() => { setOpen(false); setModuleTitle(''); }}
+          className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg">
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function InstructorCourseDetailPage({ onEditCourse, coursesVersion = 0 }) {
   const { id } = useParams();
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const [materials, setMaterials] = useState([]);
-  const [materialsLoading, setMaterialsLoading] = useState(false);
-  const [materialsError, setMaterialsError] = useState('');
-
   const [quizzes, setQuizzes] = useState([]);
   const [openModules, setOpenModules] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
 
-  useEffect(() => {
-    fetchCourseWorkspace();
-  }, [id, coursesVersion]);
-
-  const fetchCourseMaterials = async (courseData) => {
-    try {
-      setMaterialsLoading(true);
-      setMaterialsError('');
-      const targetCourseId = extractCourseIdentifier(courseData) || id;
-      const res = await getMaterials({ courseId: targetCourseId });
-      if (res?.success) {
-        const list = Array.isArray(res.data) ? res.data : [];
-        setMaterials(
-          list.filter((mat) => doesMaterialMatchCourse(mat, courseData, id))
-        );
-      } else {
-        setMaterials([]);
-        setMaterialsError(res?.message || 'Failed to load study materials');
-      }
-    } catch (err) {
-      setMaterials([]);
-      setMaterialsError(
-        err.response?.data?.message || err.message || 'Failed to load study materials'
-      );
-    } finally {
-      setMaterialsLoading(false);
-    }
-  };
-
-  const fetchCourseWorkspace = async () => {
+  const fetchCourseWorkspace = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
       const res = await getCourseById(id);
       if (res?.success && res.data) {
-        const loadedCourse = res.data;
-        setCourse(loadedCourse);
-
+        const loaded = res.data;
+        setCourse(loaded);
         const initialOpen = {};
-        (loadedCourse.modules || []).forEach((_, idx) => {
-          initialOpen[idx] = true;
-        });
+        (loaded.modules || []).forEach((_, idx) => { initialOpen[idx] = true; });
         setOpenModules(initialOpen);
 
-        const targetCourseId = extractCourseIdentifier(loadedCourse) || id;
-        const [_, quizRes] = await Promise.allSettled([
-          fetchCourseMaterials(loadedCourse),
-          getQuizzes({ courseId: targetCourseId, role: 'instructor' }),
-        ]);
+        const cid = extractCourseIdentifier(loaded) || id;
+        const qRes = await getQuizzes({ courseId: cid, role: 'instructor' }).catch(() => ({ success: false }));
+        if (qRes?.success) setQuizzes(Array.isArray(qRes.data) ? qRes.data : []);
 
-        if (quizRes.status === 'fulfilled' && quizRes.value?.success) {
-          setQuizzes(Array.isArray(quizRes.value.data) ? quizRes.value.data : []);
-        }
+        // also load ALL quizzes for topic matching
+        const allQRes = await getQuizzes({ role: 'instructor' }).catch(() => ({ success: false }));
+        if (allQRes?.success) setQuizzes(Array.isArray(allQRes.data) ? allQRes.data : []);
       } else {
         setError('Course not found');
       }
     } catch (err) {
-      setError(
-        err.response?.data?.message || err.message || 'Failed to load course workspace'
-      );
+      setError(err.response?.data?.message || err.message || 'Failed to load course workspace');
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const handleDeleteMaterial = async (materialId) => {
+  useEffect(() => { fetchCourseWorkspace(); }, [fetchCourseWorkspace, coursesVersion]);
+
+  const persistModules = async (newModules) => {
+    setSaving(true);
+    setSaveMsg('');
     try {
-      const res = await deleteMaterial(materialId);
+      const res = await updateCourse(id, { modules: newModules });
       if (res?.success) {
-        setMaterials((prev) =>
-          prev.filter((m) => String(m._id || m.id) !== String(materialId))
-        );
+        setCourse((prev) => ({ ...prev, modules: res.data?.modules || newModules }));
+        setSaveMsg('Saved');
+        setTimeout(() => setSaveMsg(''), 2000);
       }
-    } catch (err) {
-      setMaterialsError(
-        err.response?.data?.message || err.message || 'Failed to remove material'
-      );
+    } catch (e) {
+      setSaveMsg('Error saving');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const toggleModule = (idx) => {
-    setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  const handleUpdateLesson = (mIdx, lIdx, updatedLesson) => {
+    const newModules = course.modules.map((m, mi) =>
+      mi !== mIdx ? m : {
+        ...m,
+        lessons: m.lessons.map((l, li) => (li === lIdx ? { ...l, ...updatedLesson } : l)),
+      }
+    );
+    return persistModules(newModules);
   };
 
-  if (loading) {
-    return <LoadingSpinner message="Loading instructor course workspace..." />;
-  }
+  const handleDeleteLesson = (mIdx, lIdx) => {
+    const newModules = course.modules.map((m, mi) =>
+      mi !== mIdx ? m : { ...m, lessons: m.lessons.filter((_, li) => li !== lIdx) }
+    );
+    return persistModules(newModules);
+  };
+
+  const handleAddLesson = (mIdx) => {
+    const newModules = course.modules.map((m, mi) =>
+      mi !== mIdx ? m : { ...m, lessons: [...(m.lessons || []), emptyLesson()] }
+    );
+    return persistModules(newModules);
+  };
+
+  const handleAddModule = async (title) => {
+    const newMod = {
+      title,
+      order: (course.modules || []).length + 1,
+      lessons: [emptyLesson()],
+    };
+    const newModules = [...(course.modules || []), newMod];
+    await persistModules(newModules);
+    setOpenModules((prev) => ({ ...prev, [(course.modules || []).length]: true }));
+  };
+
+  const toggleModule = (idx) => setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
+
+  if (loading) return <LoadingSpinner message="Loading course workspace..." />;
 
   if (error || !course) {
     return (
       <div className="space-y-4">
-        <Link
-          to="/instructor/courses"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Manage Courses</span>
+        <Link to="/instructor/courses" className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 hover:text-emerald-900">
+          <ArrowLeft className="w-4 h-4" /> Back to Manage Courses
         </Link>
         <ErrorBanner message={error || 'Course not found'} onRetry={fetchCourseWorkspace} />
       </div>
     );
   }
 
-  const {
-    title,
-    description,
-    category,
-    instructor,
-    level,
-    duration,
-    modules = [],
-  } = course;
-
+  const { title, description, category, instructor, level, duration, modules = [] } = course;
   const courseIdentifier = extractCourseIdentifier(course) || id;
-  const totalLessons = modules.reduce(
-    (acc, m) => acc + (m.lessons ? m.lessons.length : 0),
-    0
-  );
+  const totalLessons = modules.reduce((acc, m) => acc + (m.lessons ? m.lessons.length : 0), 0);
 
   return (
     <div className="space-y-8 animate-fadeIn max-w-6xl mx-auto pb-12">
       {/* Back Navigation */}
-      <Link
-        to="/instructor/courses"
-        className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-emerald-700 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Manage Courses</span>
+      <Link to="/instructor/courses" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-emerald-700 transition-colors">
+        <ArrowLeft className="w-4 h-4" /> Back to Manage Courses
       </Link>
 
       {/* Course Management Header */}
@@ -179,24 +472,12 @@ export default function InstructorCourseDetailPage({
               <span className="px-2.5 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-full border border-emerald-200">
                 Instructor Management View
               </span>
-              <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 rounded-full">
-                {category}
-              </span>
-              <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 rounded-full">
-                {level} Level
-              </span>
-              <span className="px-2.5 py-0.5 text-xs font-mono font-medium text-slate-500">
-                {duration}
-              </span>
+              <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 rounded-full">{category}</span>
+              <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 rounded-full">{level} Level</span>
+              <span className="px-2.5 py-0.5 text-xs font-mono font-medium text-slate-500">{duration}</span>
             </div>
-
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-3">
-              {title}
-            </h1>
-
-            <p className="text-slate-600 text-sm leading-relaxed mb-6">
-              {description}
-            </p>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-3">{title}</h1>
+            <p className="text-slate-600 text-sm leading-relaxed mb-6">{description}</p>
           </div>
 
           <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
@@ -212,162 +493,77 @@ export default function InstructorCourseDetailPage({
 
             <div className="flex flex-wrap items-center gap-2">
               {onEditCourse && (
-                <button
-                  type="button"
-                  onClick={() => onEditCourse(course)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit Course</span>
+                <button type="button" onClick={() => onEditCourse(course)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+                  <Edit2 className="w-3.5 h-3.5" /> Edit Course
                 </button>
               )}
-              <Link
-                to={`/instructor/materials?courseId=${courseIdentifier}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Study Material</span>
+              <Link to={`/instructor/materials?courseId=${courseIdentifier}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-all">
+                <Plus className="w-4 h-4" /> Add Study Material
               </Link>
-              <Link
-                to="/instructor/quizzes"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                <span>Quiz Builder</span>
+              <Link to="/instructor/quizzes"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors">
+                <ClipboardCheck className="w-3.5 h-3.5" /> Quiz Builder
               </Link>
             </div>
           </div>
         </div>
 
-        {/* Instructor Metrics Sidebar (no learner personal progress) */}
-        <div className="bg-slate-50 p-6 sm:p-8 border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">
-              Course Content Summary
-            </h3>
-
-            <div className="grid grid-cols-2 gap-3 mb-5">
-              <div className="p-3 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">
-                  Modules
-                </span>
-                <span className="text-xl font-bold text-slate-900 flex items-center gap-1.5 mt-1">
-                  <Layers className="w-4 h-4 text-slate-400" />
-                  {modules.length}
-                </span>
-              </div>
-              <div className="p-3 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">
-                  Lessons
-                </span>
-                <span className="text-xl font-bold text-slate-900 flex items-center gap-1.5 mt-1">
-                  <BookOpen className="w-4 h-4 text-slate-400" />
-                  {totalLessons}
-                </span>
-              </div>
-              <div className="p-3 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">
-                  Materials
-                </span>
-                <span className="text-xl font-bold text-emerald-700 flex items-center gap-1.5 mt-1">
-                  <FileText className="w-4 h-4 text-emerald-500" />
-                  {materials.length}
-                </span>
-              </div>
-              <div className="p-3 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">
-                  Quizzes
-                </span>
-                <span className="text-xl font-bold text-sky-700 flex items-center gap-1.5 mt-1">
-                  <ClipboardCheck className="w-4 h-4 text-sky-500" />
-                  {quizzes.length}
-                </span>
-              </div>
+        {/* Instructor Metrics Sidebar */}
+        <div className="bg-slate-50 p-6 sm:p-8 border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col justify-start">
+          <h3 className="text-sm font-bold text-slate-900 mb-4">Course Content Summary</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="p-3 bg-white rounded-xl border border-slate-200">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">Modules</span>
+              <span className="text-xl font-bold text-slate-900 flex items-center gap-1.5 mt-1">
+                <Layers className="w-4 h-4 text-slate-400" /> {modules.length}
+              </span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-slate-200">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">Lessons</span>
+              <span className="text-xl font-bold text-slate-900 flex items-center gap-1.5 mt-1">
+                <BookOpen className="w-4 h-4 text-slate-400" /> {totalLessons}
+              </span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-slate-200">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">Quizzes</span>
+              <span className="text-xl font-bold text-sky-700 flex items-center gap-1.5 mt-1">
+                <ClipboardCheck className="w-4 h-4 text-sky-500" /> {quizzes.length}
+              </span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-slate-200">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">Videos</span>
+              <span className="text-xl font-bold text-slate-900 flex items-center gap-1.5 mt-1">
+                <Video className="w-4 h-4 text-slate-400" />
+                {modules.reduce((a, m) => a + (m.lessons || []).filter((l) => l.videoUrl).length, 0)}
+              </span>
             </div>
           </div>
-
+          {saveMsg && (
+            <div className={`mt-4 text-xs font-semibold flex items-center gap-1.5 ${saveMsg === 'Saved' ? 'text-emerald-700' : 'text-rose-600'}`}>
+              {saveMsg === 'Saved' && <CheckCircle2 className="w-4 h-4" />}
+              {saveMsg}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Published Study Materials for This Course */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              Published Study Materials ({materials.length})
-            </h2>
-            <p className="text-xs text-slate-500">
-              All lecture notes, videos, slides, and reference links attached to this course.
-            </p>
-          </div>
-
-          <Link
-            to={`/instructor/materials?courseId=${courseIdentifier}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold rounded-xl transition-colors self-start sm:self-auto"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add More in Materials Studio</span>
-          </Link>
-        </div>
-
-        {materialsError && (
-          <ErrorBanner
-            message={materialsError}
-            onRetry={() => fetchCourseMaterials(course)}
-          />
-        )}
-
-        {materialsLoading ? (
-          <LoadingSpinner message="Fetching published study materials..." />
-        ) : materials.length === 0 ? (
-          <div className="p-8 text-center bg-white border border-dashed border-slate-300 rounded-xl space-y-3">
-            <FileText className="w-7 h-7 text-slate-300 mx-auto" />
-            <div>
-              <p className="text-xs font-semibold text-slate-700">
-                No study materials attached to this course yet
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Publish lecture notes, videos, slides, or reference links to share with learners.
-              </p>
-            </div>
-            <Link
-              to={`/instructor/materials?courseId=${courseIdentifier}`}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Attach First Study Material</span>
-            </Link>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {materials.map((mat) => (
-              <StudyMaterialCard
-                key={mat._id || mat.id}
-                material={mat}
-                accentColor="emerald"
-                onDelete={handleDeleteMaterial}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Curriculum Syllabus Structure Overview */}
+      {/* Syllabus Modules — bundled topic editor */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              Syllabus Modules & Topics
-            </h2>
-            <p className="text-xs text-slate-500">
-              Review module breakdown, lesson durations, and topic coverage.
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">Syllabus Modules & Topics</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Each topic bundles its video lecture, notes, and linked quiz. Click <Edit2 className="w-3 h-3 inline text-emerald-600" /> to edit.
             </p>
           </div>
+          {saving && <span className="text-xs text-slate-400 font-mono animate-pulse">Saving...</span>}
         </div>
 
         {modules.length === 0 ? (
           <div className="p-8 text-center bg-white border border-slate-200 rounded-xl text-slate-500 text-xs">
-            No modules have been configured for this course yet.
+            No modules configured yet. Add a module below.
           </div>
         ) : (
           <div className="space-y-3">
@@ -376,62 +572,47 @@ export default function InstructorCourseDetailPage({
               const moduleLessons = module.lessons || [];
 
               return (
-                <div
-                  key={module._id || mIdx}
-                  className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
-                >
+                <div key={module._id || mIdx} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                   <button
                     type="button"
                     onClick={() => toggleModule(mIdx)}
                     className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      {isOpen ? (
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
-                      )}
+                      {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          {module.title}
-                        </h3>
+                        <h3 className="text-sm font-bold text-slate-900">{module.title}</h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          {moduleLessons.length} lesson{moduleLessons.length !== 1 ? 's' : ''}
+                          {moduleLessons.length} topic{moduleLessons.length !== 1 ? 's' : ''} ·{' '}
+                          {moduleLessons.filter((l) => l.videoUrl).length} videos ·{' '}
+                          {moduleLessons.filter((l) => quizzes.find((q) => q._id === l.quizId || q.topic === l.topic)).length} quizzes
                         </p>
                       </div>
                     </div>
-
-                    <span className="text-xs font-mono font-medium text-slate-400">
-                      Module {mIdx + 1}
-                    </span>
+                    <span className="text-xs font-mono font-medium text-slate-400">Module {mIdx + 1}</span>
                   </button>
 
                   {isOpen && (
-                    <div className="px-5 pb-4 pt-1 divide-y divide-slate-100">
+                    <div className="px-4 pb-4 pt-1 space-y-2.5 border-t border-slate-100">
                       {moduleLessons.map((lesson, lIdx) => (
-                        <div
+                        <TopicBundleEditor
                           key={lesson._id || lIdx}
-                          className="py-3 flex items-center justify-between gap-4"
-                        >
-                          <div className="flex items-center gap-2.5 flex-1">
-                            <span className="text-[11px] font-mono text-slate-400 w-5">
-                              {lIdx + 1}.
-                            </span>
-                            <span className="text-xs font-medium text-slate-800">
-                              {lesson.title}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-slate-100 text-slate-600">
-                              {lesson.topic || 'General'}
-                            </span>
-                            <span className="text-[11px] font-mono text-slate-400">
-                              {lesson.duration || '15 mins'}
-                            </span>
-                          </div>
-                        </div>
+                          lesson={lesson}
+                          courseId={id}
+                          courseIdentifier={courseIdentifier}
+                          courseTitle={title}
+                          topic={lesson.topic}
+                          quizzes={quizzes}
+                          onSaveLesson={(updated) => handleUpdateLesson(mIdx, lIdx, updated)}
+                          onDeleteLesson={() => handleDeleteLesson(mIdx, lIdx)}
+                        />
                       ))}
+                      <button
+                        onClick={() => handleAddLesson(mIdx)}
+                        className="w-full py-2.5 border border-dashed border-slate-200 hover:border-emerald-400 text-[11px] font-semibold text-slate-400 hover:text-emerald-700 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Topic to this Module
+                      </button>
                     </div>
                   )}
                 </div>
@@ -439,6 +620,13 @@ export default function InstructorCourseDetailPage({
             })}
           </div>
         )}
+
+        <AddModulePanel
+          courseId={id}
+          courseIdentifier={courseIdentifier}
+          courseTitle={title}
+          onAdded={handleAddModule}
+        />
       </section>
     </div>
   );

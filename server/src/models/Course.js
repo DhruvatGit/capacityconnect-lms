@@ -5,7 +5,15 @@ const lessonSchema = new mongoose.Schema({
   duration: { type: String, default: '15 mins' },
   content: { type: String, default: '' },
   videoUrl: { type: String, default: '' },
+  videoTitle: { type: String, default: '' },
   topic: { type: String, default: 'General', trim: true },
+  resourceUrl: { type: String, default: '' },
+  materialType: {
+    type: String,
+    enum: ['lecture_notes', 'video', 'slides', 'reference_link', 'reading'],
+    default: 'lecture_notes',
+  },
+  quizId: { type: String, default: '' },
   isCompleted: { type: Boolean, default: false },
 });
 
