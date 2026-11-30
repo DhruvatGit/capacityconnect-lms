@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Clock,
@@ -20,11 +20,11 @@ import ErrorBanner from '../../components/common/ErrorBanner';
 
 export default function CourseDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openModules, setOpenModules] = useState({});
-  const [showAssessmentModal, setShowAssessmentModal] = useState(false);
 
   useEffect(() => {
     fetchCourse();
@@ -172,7 +172,7 @@ export default function CourseDetailPage() {
             </div>
 
             <button
-              onClick={() => setShowAssessmentModal(true)}
+              onClick={() => navigate(`/learner/quizzes?courseId=${id}`)}
               className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-600/30 transition-all"
             >
               <Award className="w-4 h-4" />
@@ -337,50 +337,6 @@ export default function CourseDetailPage() {
         )}
       </section>
 
-      {/* Interactive Assessment Modal (Preview) */}
-      {showAssessmentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center gap-3 text-indigo-600">
-              <Award className="w-8 h-8 p-1.5 bg-indigo-50 rounded-xl" />
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Topic Assessment Engine
-                </h3>
-                <p className="text-xs text-slate-500">Capacity Connect MCQ Evaluator</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">
-              In Capacity Connect, assessments are scored entirely on the backend to prevent answer leakage. Each question is tagged by topic to build your mastery profile.
-            </p>
-
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-2">
-              <div className="flex justify-between text-slate-600">
-                <span>Quiz Title:</span>
-                <span className="font-semibold text-slate-900">End of Module 1 Review</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Passing Grade:</span>
-                <span className="font-semibold text-slate-900">70%</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Topic Tagged:</span>
-                <span className="font-semibold text-indigo-600">Networking & Architecture</span>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end gap-2">
-              <button
-                onClick={() => setShowAssessmentModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors"
-              >
-                Close Preview
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

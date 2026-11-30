@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ClipboardCheck,
   Play,
@@ -16,10 +16,12 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
 
 export default function LearnerQuizzesPage({ courses = [] }) {
+  const [searchParams] = useSearchParams();
   const [quizzes, setQuizzes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [courseFilter, setCourseFilter] = useState('all');
+  // Pre-select course from ?courseId= query param if present
+  const [courseFilter, setCourseFilter] = useState(() => searchParams.get('courseId') || 'all');
 
   // Active quiz runner state
   const [activeQuiz, setActiveQuiz] = useState(null);
