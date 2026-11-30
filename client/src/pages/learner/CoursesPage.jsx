@@ -124,7 +124,7 @@ export default function CoursesPage({
       {loading ? (
         <LoadingSpinner message="Fetching courses from MongoDB..." />
       ) : courses.length === 0 ? (
-        <EmptyState onAddCourse={onOpenCreateModal} onSeedDemo={onSeedDemo} />
+        <EmptyState onSeedDemo={onSeedDemo} />
       ) : filteredCourses.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-xl p-12 text-center max-w-lg mx-auto my-4">
           <Search className="w-8 h-8 text-slate-300 mx-auto mb-3" />

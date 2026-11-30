@@ -8,7 +8,6 @@ import {
   Building2,
   GraduationCap,
   Briefcase,
-  FileText,
   ClipboardCheck,
   Users,
 } from 'lucide-react';
@@ -27,7 +26,6 @@ export default function Sidebar() {
   const instructorNav = [
     { label: 'Trainer Overview', to: '/instructor/dashboard', icon: LayoutDashboard },
     { label: 'Manage Courses', to: '/instructor/courses', icon: BookOpen },
-    { label: 'Study Materials', to: '/instructor/materials', icon: FileText },
     { label: 'Quiz Builder', to: '/instructor/quizzes', icon: ClipboardCheck },
     { label: 'Student Analytics', to: '/instructor/analytics', icon: Users },
   ];

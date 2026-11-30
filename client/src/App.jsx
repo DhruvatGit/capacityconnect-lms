@@ -14,7 +14,6 @@ import LearnerQuizzesPage from './pages/learner/LearnerQuizzesPage';
 import InstructorDashboardPage from './pages/instructor/InstructorDashboardPage';
 import InstructorCoursesPage from './pages/instructor/InstructorCoursesPage';
 import InstructorCourseDetailPage from './pages/instructor/InstructorCourseDetailPage';
-import InstructorMaterialsPage from './pages/instructor/InstructorMaterialsPage';
 import InstructorQuizzesPage from './pages/instructor/InstructorQuizzesPage';
 import InstructorAnalyticsPage from './pages/instructor/InstructorAnalyticsPage';
 // Shared
@@ -116,15 +115,20 @@ export default function App() {
     }
   };
 
-  /** Shared course props passed down to both portals */
-  const courseProps = {
+  /** Learner course props (read-only catalog, no edit/delete/create handlers) */
+  const learnerCourseProps = {
     courses,
     loading,
     error,
     onRetry: fetchCoursesList,
-    onOpenCreateModal: handleOpenCreateModal,
     onSeedDemo: handleSeedDemo,
     isSeeding,
+  };
+
+  /** Instructor course props (full course management handlers) */
+  const courseProps = {
+    ...learnerCourseProps,
+    onOpenCreateModal: handleOpenCreateModal,
     onDeleteCourse: handleDeleteCourse,
     onEditCourse: handleOpenEditModal,
   };
@@ -172,11 +176,11 @@ export default function App() {
               {/* ── Learner Portal ── */}
               <Route
                 path="/learner/dashboard"
-                element={<DashboardPage {...courseProps} />}
+                element={<DashboardPage {...learnerCourseProps} />}
               />
               <Route
                 path="/learner/courses"
-                element={<CoursesPage {...courseProps} />}
+                element={<CoursesPage {...learnerCourseProps} />}
               />
               <Route path="/learner/courses/:id" element={<CourseDetailPage />} />
               <Route path="/learner/quizzes" element={<LearnerQuizzesPage courses={courses} />} />
@@ -200,7 +204,7 @@ export default function App() {
                   />
                 }
               />
-              <Route path="/instructor/materials" element={<InstructorMaterialsPage courses={courses} />} />
+              <Route path="/instructor/materials" element={<Navigate to="/instructor/courses" replace />} />
               <Route path="/instructor/quizzes" element={<InstructorQuizzesPage courses={courses} />} />
               <Route path="/instructor/analytics" element={<InstructorAnalyticsPage />} />
 

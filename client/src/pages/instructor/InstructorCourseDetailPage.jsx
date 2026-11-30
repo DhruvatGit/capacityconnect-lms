@@ -704,10 +704,6 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
                   <Edit2 className="w-3.5 h-3.5" /> Edit Course
                 </button>
               )}
-              <Link to={`/instructor/materials?courseId=${courseIdentifier}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-all">
-                <Plus className="w-4 h-4" /> Add Study Material
-              </Link>
               <Link to="/instructor/quizzes"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors">
                 <ClipboardCheck className="w-3.5 h-3.5" /> Quiz Builder

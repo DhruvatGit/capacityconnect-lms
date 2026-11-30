@@ -18,11 +18,7 @@ export default function DashboardPage({
   loading,
   error,
   onRetry,
-  onOpenCreateModal,
   onSeedDemo,
-  isSeeding,
-  onDeleteCourse,
-  onEditCourse,
 }) {
   // Compute aggregate stats from real courses
   const totalCourses = courses.length;
@@ -216,15 +212,13 @@ export default function DashboardPage({
         {loading ? (
           <LoadingSpinner message="Loading your courses..." />
         ) : courses.length === 0 ? (
-          <EmptyState onAddCourse={onOpenCreateModal} onSeedDemo={onSeedDemo} />
+          <EmptyState onSeedDemo={onSeedDemo} />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {courses.slice(0, 3).map((course) => (
               <CourseCard
                 key={course._id}
                 course={course}
-                onDeleteCourse={onDeleteCourse}
-                onEditCourse={onEditCourse}
               />
             ))}
           </div>

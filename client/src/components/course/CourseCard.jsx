@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, BookOpen, User, ArrowRight, Trash2, Edit2, AlertTriangle, X, Layers, ClipboardCheck, FileText } from 'lucide-react';
+import { usePortal } from '../../context/PortalContext';
 
 export default function CourseCard({ course, onDeleteCourse, onEditCourse, detailPath, instructorMode = false, quizzesCount, materialsCount }) {
+  const { isInstructor } = usePortal();
+  const canManageCourse = instructorMode && isInstructor;
   const {
     _id,
     title,
@@ -75,32 +78,34 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
           </span>
         </div>
 
-        {/* Action buttons (Edit & Delete) — visible on hover */}
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-all duration-150">
-          {onEditCourse && (
-            <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onEditCourse(course);
-              }}
-              aria-label={`Edit course: ${title}`}
-              className="p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-indigo-600 hover:text-white transition-colors backdrop-blur-sm"
-            >
-              <Edit2 className="w-3.5 h-3.5" />
-            </button>
-          )}
+        {/* Action buttons (Edit & Delete) — strictly restricted to Instructor portal */}
+        {canManageCourse && (onEditCourse || onDeleteCourse) && (
+          <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-all duration-150">
+            {onEditCourse && (
+              <button
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onEditCourse(course);
+                }}
+                aria-label={`Edit course: ${title}`}
+                className="p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-indigo-600 hover:text-white transition-colors backdrop-blur-sm"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+              </button>
+            )}
 
-          {onDeleteCourse && (
-            <button
-              onClick={handleDeleteClick}
-              aria-label={`Delete course: ${title}`}
-              className="p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-red-600 hover:text-white transition-colors backdrop-blur-sm"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+            {onDeleteCourse && (
+              <button
+                onClick={handleDeleteClick}
+                aria-label={`Delete course: ${title}`}
+                className="p-1.5 rounded-lg bg-slate-900/70 text-slate-300 hover:bg-red-600 hover:text-white transition-colors backdrop-blur-sm"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Progress pill on thumbnail — learner mode only */}
         {!instructorMode && (
@@ -209,7 +214,7 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
       </div>
 
       {/* Inline confirmation dialog — overlays the card */}
-      {showConfirm && (
+      {canManageCourse && showConfirm && (
         <div
           className="absolute inset-0 bg-white/95 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center p-6 z-10 animate-fadeIn"
           onClick={(e) => e.stopPropagation()}
@@ -220,7 +225,7 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
           <h4 className="text-sm font-bold text-slate-900 text-center mb-1">Delete this course?</h4>
           <p className="text-xs text-slate-500 text-center mb-5 leading-relaxed">
             <span className="font-semibold text-slate-700">"{title}"</span> will be permanently
-            removed from MongoDB. This cannot be undone.
+            removed from the course catalog. This cannot be undone.
           </p>
           <div className="flex gap-2 w-full max-w-xs">
             <button

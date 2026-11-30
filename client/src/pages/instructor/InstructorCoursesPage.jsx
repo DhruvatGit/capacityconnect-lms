@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Plus, X, FileText, ClipboardCheck } from 'lucide-react';
+import { Search, Plus, X, ClipboardCheck } from 'lucide-react';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -50,13 +50,6 @@ export default function InstructorCoursesPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/instructor/materials"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
-          >
-            <FileText className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Add Material</span>
-          </Link>
           <Link
             to="/instructor/quizzes"
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"

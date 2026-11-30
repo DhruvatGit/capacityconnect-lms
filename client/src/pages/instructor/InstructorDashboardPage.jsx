@@ -74,13 +74,6 @@ export default function InstructorDashboardPage({
               <span>Create Course</span>
             </button>
             <Link
-              to="/instructor/materials"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition-colors"
-            >
-              <FileText className="w-4 h-4 text-emerald-400" />
-              <span>Add Study Material</span>
-            </Link>
-            <Link
               to="/instructor/quizzes"
               className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition-colors"
             >
