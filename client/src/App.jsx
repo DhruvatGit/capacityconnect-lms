@@ -13,6 +13,7 @@ import LearnerQuizzesPage from './pages/learner/LearnerQuizzesPage';
 // Instructor pages
 import InstructorDashboardPage from './pages/instructor/InstructorDashboardPage';
 import InstructorCoursesPage from './pages/instructor/InstructorCoursesPage';
+import InstructorCourseDetailPage from './pages/instructor/InstructorCourseDetailPage';
 import InstructorMaterialsPage from './pages/instructor/InstructorMaterialsPage';
 import InstructorQuizzesPage from './pages/instructor/InstructorQuizzesPage';
 import InstructorAnalyticsPage from './pages/instructor/InstructorAnalyticsPage';
@@ -28,6 +29,7 @@ export default function App() {
   const [editingCourse, setEditingCourse] = useState(null);
   const [isSeeding, setIsSeeding] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [coursesVersion, setCoursesVersion] = useState(0);
 
   useEffect(() => {
     fetchCoursesList();
@@ -40,6 +42,7 @@ export default function App() {
       const response = await getCourses();
       if (response && response.success) {
         setCourses(response.data || []);
+        setCoursesVersion((v) => v + 1);
       } else {
         setError(response?.message || 'Could not load courses from backend');
       }
@@ -182,17 +185,20 @@ export default function App() {
               {/* ── Instructor Portal ── */}
               <Route
                 path="/instructor/dashboard"
-                element={
-                  <InstructorDashboardPage
-                    courses={courses}
-                    loading={loading}
-                    error={error}
-                  />
-                }
+                element={<InstructorDashboardPage {...courseProps} />}
               />
               <Route
                 path="/instructor/courses"
                 element={<InstructorCoursesPage {...courseProps} />}
+              />
+              <Route
+                path="/instructor/courses/:id"
+                element={
+                  <InstructorCourseDetailPage
+                    onEditCourse={handleOpenEditModal}
+                    coursesVersion={coursesVersion}
+                  />
+                }
               />
               <Route path="/instructor/materials" element={<InstructorMaterialsPage courses={courses} />} />
               <Route path="/instructor/quizzes" element={<InstructorQuizzesPage courses={courses} />} />

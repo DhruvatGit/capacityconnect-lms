@@ -1,33 +1,37 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
-  Trash2,
-  ExternalLink,
-  Clock,
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
 import { getMaterials, createMaterial, deleteMaterial } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
+import StudyMaterialCard from '../../components/course/StudyMaterialCard';
 import {
-  getMaterialTypeMeta,
   extractCourseIdentifier,
   doesMaterialMatchCourse,
-  getSafeResourceUrl,
 } from '../../utils/materials';
 
 export default function InstructorMaterialsPage({ courses = [] }) {
+  const [searchParams] = useSearchParams();
+  const preselectedCourseId = searchParams.get('courseId') || '';
+
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
-  const [filterCourseId, setFilterCourseId] = useState('all');
+  const [filterCourseId, setFilterCourseId] = useState(
+    () => preselectedCourseId || 'all'
+  );
 
   const [form, setForm] = useState(() => ({
     title: '',
-    courseId: courses.length > 0 ? extractCourseIdentifier(courses[0]) : '',
+    courseId:
+      preselectedCourseId ||
+      (courses.length > 0 ? extractCourseIdentifier(courses[0]) : ''),
     topic: '',
     type: 'lecture_notes',
     content: '',
@@ -45,13 +49,18 @@ export default function InstructorMaterialsPage({ courses = [] }) {
         (c) => extractCourseIdentifier(c) === String(form.courseId)
       );
       if (!form.courseId || !hasMatchingCourse) {
+        const preselectedMatch = preselectedCourseId
+          ? courses.find((c) => extractCourseIdentifier(c) === String(preselectedCourseId))
+          : null;
         setForm((prev) => ({
           ...prev,
-          courseId: extractCourseIdentifier(courses[0]),
+          courseId: preselectedMatch
+            ? extractCourseIdentifier(preselectedMatch)
+            : extractCourseIdentifier(courses[0]),
         }));
       }
     }
-  }, [courses, form.courseId]);
+  }, [courses, form.courseId, preselectedCourseId]);
 
   const fetchMaterials = async () => {
     try {
@@ -302,64 +311,15 @@ export default function InstructorMaterialsPage({ courses = [] }) {
             </div>
           ) : (
             <div className="space-y-3">
-              {displayedMaterials.map((mat) => {
-                const meta = getMaterialTypeMeta(mat.type);
-                const Icon = meta.icon;
-                const safeResourceUrl = getSafeResourceUrl(mat.resourceUrl);
-                const notesText = mat.content || mat.summary || mat.notes;
-                return (
-                  <div
-                    key={mat._id || mat.id}
-                    className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition-shadow space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${meta.badge}`}>
-                            <Icon className="w-3 h-3" />
-                            {meta.label}
-                          </span>
-                          <span className="text-[11px] font-mono text-indigo-600 font-semibold">
-                            Topic: {mat.topic}
-                          </span>
-                          <span className="text-[11px] text-slate-400">&bull; {mat.courseTitle}</span>
-                        </div>
-                        <h3 className="text-sm font-bold text-slate-900">{mat.title}</h3>
-                      </div>
-
-                      <button
-                        onClick={() => handleDelete(mat._id || mat.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                        title="Remove material"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {notesText && (
-                      <p className="text-xs text-slate-600 leading-relaxed">{notesText}</p>
-                    )}
-
-                    <div className="pt-2 flex items-center justify-between text-[11px] text-slate-400 font-mono border-t border-slate-100">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {mat.durationMinutes || 15} mins read/watch
-                      </span>
-                      {safeResourceUrl && (
-                        <a
-                          href={safeResourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-900 font-semibold"
-                        >
-                          <span>Open Resource</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+              {displayedMaterials.map((mat) => (
+                <StudyMaterialCard
+                  key={mat._id || mat.id}
+                  material={mat}
+                  accentColor="emerald"
+                  showCourseTitle
+                  onDelete={handleDelete}
+                />
+              ))}
             </div>
           )}
         </div>

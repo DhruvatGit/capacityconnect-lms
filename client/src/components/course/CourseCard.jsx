@@ -190,8 +190,17 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
           </div>
 
           <Link
-            to={detailPath || `/learner/courses/${_id}`}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors"
+            to={
+              detailPath ||
+              (instructorMode
+                ? `/instructor/courses/${_id || course.id}`
+                : `/learner/courses/${_id || course.id}`)
+            }
+            className={`inline-flex items-center gap-1 text-xs font-semibold transition-colors ${
+              instructorMode
+                ? 'text-emerald-700 hover:text-emerald-900'
+                : 'text-indigo-600 hover:text-indigo-800'
+            }`}
           >
             <span>{instructorMode ? 'Manage Course' : 'View Syllabus'}</span>
             <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />

@@ -2,23 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  Clock,
   CheckCircle2,
   Circle,
   ChevronDown,
   ChevronRight,
   Award,
   FileText,
-  ExternalLink,
 } from 'lucide-react';
 import { getCourseById, getMaterials } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
+import StudyMaterialCard from '../../components/course/StudyMaterialCard';
 import {
-  getMaterialTypeMeta,
   extractCourseIdentifier,
   doesMaterialMatchCourse,
-  getSafeResourceUrl,
 } from '../../utils/materials';
 
 export default function CourseDetailPage() {
@@ -442,65 +439,13 @@ export default function CourseDetailPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {visibleMaterials.map((mat) => {
-              const meta = getMaterialTypeMeta(mat.type);
-              const Icon = meta.icon;
-              const notesText = mat.content || mat.summary || mat.notes;
-              const durationLabel = mat.durationMinutes
-                ? `${mat.durationMinutes} mins`
-                : mat.duration || '15 mins';
-              const safeResourceUrl = getSafeResourceUrl(mat.resourceUrl);
-
-              return (
-                <div
-                  key={mat._id || mat.id}
-                  className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-semibold border ${meta.badge}`}
-                      >
-                        <Icon className="w-3 h-3" />
-                        {meta.label}
-                      </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
-                        {mat.topic || 'General'}
-                      </span>
-                    </div>
-
-                    <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                      {mat.title}
-                    </h3>
-
-                    {notesText && (
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {notesText}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-[11px] font-mono">
-                    <span className="inline-flex items-center gap-1 text-slate-500">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      {durationLabel}
-                    </span>
-
-                    {safeResourceUrl && (
-                      <a
-                        href={safeResourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold"
-                      >
-                        <span>Open Resource</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {visibleMaterials.map((mat) => (
+              <StudyMaterialCard
+                key={mat._id || mat.id}
+                material={mat}
+                accentColor="indigo"
+              />
+            ))}
           </div>
         )}
       </section>
