@@ -11,13 +11,15 @@ import {
   Award,
   X,
 } from 'lucide-react';
-import { getQuizzes, submitQuiz } from '../../services/api';
+import { getQuizzes, getQuizAttempts, submitQuiz } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
+import { extractCourseIdentifier } from '../../utils/materials';
 
 export default function LearnerQuizzesPage({ courses = [] }) {
   const [searchParams] = useSearchParams();
   const [quizzes, setQuizzes] = useState([]);
+  const [attemptsByQuiz, setAttemptsByQuiz] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   // Pre-select course from ?courseId= query param if present
@@ -37,9 +39,22 @@ export default function LearnerQuizzesPage({ courses = [] }) {
     try {
       setLoading(true);
       setError('');
-      const res = await getQuizzes({ role: 'learner' });
-      if (res?.success) {
-        setQuizzes(res.data || []);
+      const [quizRes, attemptRes] = await Promise.all([
+        getQuizzes({ role: 'learner' }),
+        getQuizAttempts({ learnerName: 'Dhruv Prakash' }).catch(() => ({ success: false, data: [] })),
+      ]);
+      if (quizRes?.success) {
+        setQuizzes(quizRes.data || []);
+      }
+      if (attemptRes?.success && Array.isArray(attemptRes.data)) {
+        const map = {};
+        attemptRes.data.forEach((a) => {
+          const qid = String(a.quizId || '');
+          if (qid && !map[qid]) {
+            map[qid] = a;
+          }
+        });
+        setAttemptsByQuiz(map);
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to load quizzes');
@@ -76,6 +91,16 @@ export default function LearnerQuizzesPage({ courses = [] }) {
       });
       if (res?.success) {
         setQuizResult(res.data);
+        setAttemptsByQuiz((prev) => ({
+          ...prev,
+          [String(activeQuiz._id)]: {
+            quizId: activeQuiz._id,
+            percentage: res.data.percentage,
+            passed: res.data.passed,
+            score: res.data.score,
+            totalQuestions: res.data.totalQuestions,
+          },
+        }));
       } else {
         setError(res?.message || 'Failed to submit quiz');
       }
@@ -86,9 +111,38 @@ export default function LearnerQuizzesPage({ courses = [] }) {
     }
   };
 
-  const filteredQuizzes = quizzes.filter(
-    (q) => courseFilter === 'all' || String(q.courseId) === String(courseFilter)
-  );
+  const resolveCourseForQuiz = (quiz) => {
+    const qCid = String(quiz.courseId || '').trim();
+    const qTitle = (quiz.courseTitle || '').trim().toLowerCase();
+    return courses.find(
+      (c) =>
+        (qCid && (String(c._id) === qCid || String(c.id) === qCid)) ||
+        (qTitle && (c.title || '').trim().toLowerCase() === qTitle)
+    );
+  };
+
+  const doesQuizMatchFilter = (quiz, filterId) => {
+    if (filterId === 'all') return true;
+    const matchedCourse = resolveCourseForQuiz(quiz);
+    if (matchedCourse) {
+      return String(matchedCourse._id) === String(filterId) || String(matchedCourse.id) === String(filterId);
+    }
+    return String(quiz.courseId) === String(filterId);
+  };
+
+  const filteredQuizzes = quizzes.filter((q) => doesQuizMatchFilter(q, courseFilter));
+
+  const courseGroups = filteredQuizzes.reduce((acc, quiz) => {
+    const matched = resolveCourseForQuiz(quiz);
+    const groupId = matched ? extractCourseIdentifier(matched) : String(quiz.courseId || quiz.courseTitle || 'general');
+    const groupTitle = matched?.title || quiz.courseTitle || 'General Assessments';
+    if (!acc[groupId]) {
+      acc[groupId] = { courseId: groupId, courseTitle: groupTitle, quizzes: [] };
+    }
+    acc[groupId].quizzes.push(quiz);
+    return acc;
+  }, {});
+  const groupedList = Object.values(courseGroups);
 
   if (loading) {
     return <LoadingSpinner message="Loading available quizzes..." />;
@@ -110,13 +164,18 @@ export default function LearnerQuizzesPage({ courses = [] }) {
           value={courseFilter}
           onChange={(e) => setCourseFilter(e.target.value)}
           className="text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-700 shadow-sm self-start"
+          aria-label="Filter quizzes by course"
         >
-          <option value="all">All Courses</option>
-          {courses.map((c) => (
-            <option key={c._id} value={c._id}>
-              {c.title}
-            </option>
-          ))}
+          <option value="all">All Courses ({quizzes.length})</option>
+          {courses.map((c) => {
+            const cid = extractCourseIdentifier(c);
+            const count = quizzes.filter((q) => doesQuizMatchFilter(q, cid)).length;
+            return (
+              <option key={cid} value={cid}>
+                {c.title} ({count})
+              </option>
+            );
+          })}
         </select>
       </div>
 
@@ -354,41 +413,85 @@ export default function LearnerQuizzesPage({ courses = [] }) {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredQuizzes.map((quiz) => (
-            <div
-              key={quiz._id}
-              className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
-                    {quiz.topic}
-                  </span>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    {(quiz.questions || []).length} Questions
+        <div className="space-y-6">
+          {groupedList.map((group) => (
+            <section key={group.courseId} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <div className="flex items-center gap-2.5">
+                  <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <h2 className="text-base font-bold text-slate-900">{group.courseTitle}</h2>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-100 text-slate-600">
+                    {group.quizzes.length} {group.quizzes.length === 1 ? 'Quiz' : 'Quizzes'}
                   </span>
                 </div>
-                <h3 className="text-base font-bold text-slate-900">{quiz.title}</h3>
-                {quiz.description && (
-                  <p className="text-xs text-slate-500 leading-relaxed">{quiz.description}</p>
+                {group.courseId && group.courseId !== 'general' && (
+                  <Link
+                    to={`/learner/courses/${group.courseId}`}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                  >
+                    Open Course Syllabus <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
                 )}
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] text-slate-500 flex items-center gap-1 font-mono">
-                  <BookOpen className="w-3.5 h-3.5 text-slate-400" />
-                  {quiz.courseTitle}
-                </span>
-                <button
-                  onClick={() => startQuiz(quiz)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Start Quiz</span>
-                </button>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {group.quizzes.map((quiz) => {
+                  const attempt = attemptsByQuiz[String(quiz._id)];
+                  return (
+                    <div
+                      key={quiz._id}
+                      className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
+                            {quiz.topic}
+                          </span>
+                          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500">
+                            <span>{(quiz.questions || []).length} Questions</span>
+                            <span>&bull;</span>
+                            <span>Pass: {quiz.passingScore || 70}%</span>
+                          </div>
+                        </div>
+                        <h3 className="text-base font-bold text-slate-900">{quiz.title}</h3>
+                        {quiz.description && (
+                          <p className="text-xs text-slate-500 leading-relaxed">{quiz.description}</p>
+                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        {attempt ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                              attempt.passed
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {attempt.passed ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <XCircle className="w-3.5 h-3.5" />
+                            )}
+                            {attempt.passed ? 'Passed' : 'Attempted'} · {attempt.percentage}%
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-mono text-slate-400">Not Attempted</span>
+                        )}
+
+                        <button
+                          onClick={() => startQuiz(quiz)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>{attempt ? 'Retake Quiz' : 'Start Quiz'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
+            </section>
           ))}
         </div>
       )}

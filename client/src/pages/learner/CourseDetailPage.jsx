@@ -16,10 +16,14 @@ import {
   BarChart3,
   ArrowRight,
 } from 'lucide-react';
-import { getCourseById, getQuizzes, submitQuiz } from '../../services/api';
+import { getCourseById, getMaterials, getQuizzes, submitQuiz } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import { extractCourseIdentifier } from '../../utils/materials';
+import {
+  doesMaterialMatchCourse,
+  extractCourseIdentifier,
+  getSafeResourceUrl,
+} from '../../utils/materials';
 
 // ─── Material type badge ──────────────────────────────────────────────────────
 const MAT_META = {
@@ -186,6 +190,7 @@ export default function CourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openModules, setOpenModules] = useState({});
+  const [courseMaterials, setCourseMaterials] = useState([]);
   const [allQuizzes, setAllQuizzes] = useState([]);
   const [activeQuizForLesson, setActiveQuizForLesson] = useState(null); // { mIdx, lIdx }
 
@@ -216,7 +221,14 @@ export default function CourseDetailPage() {
     getQuizzes({ role: 'learner' })
       .then((r) => { if (r?.success) setAllQuizzes(r.data || []); })
       .catch(() => {});
-  }, [course]);
+    getMaterials()
+      .then((r) => {
+        if (r?.success && Array.isArray(r.data)) {
+          setCourseMaterials(r.data.filter((m) => doesMaterialMatchCourse(m, course, id)));
+        }
+      })
+      .catch(() => {});
+  }, [course, id]);
 
   const toggleModule = (idx) => setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
 
@@ -248,18 +260,45 @@ export default function CourseDetailPage() {
   const completedLessons = modules.reduce((acc, m) => acc + (m.lessons ? m.lessons.filter((l) => l.isCompleted).length : 0), 0);
   const courseIdentifier = extractCourseIdentifier(course) || id;
 
-  // Helper: find a quiz for a lesson (by quizId first, then topic match)
+  // Helper: find a quiz for a lesson (by quizId first, then case-insensitive topic match)
   const findQuizForLesson = (lesson) => {
     if (!lesson) return null;
     if (lesson.quizId) {
       const byId = allQuizzes.find((q) => String(q._id) === String(lesson.quizId));
       if (byId) return byId;
     }
-    if (lesson.topic) {
-      return allQuizzes.find((q) => q.topic === lesson.topic) || null;
+    const lessonTopic = (lesson.topic || '').trim().toLowerCase();
+    if (lessonTopic) {
+      const courseMatch = allQuizzes.find(
+        (q) =>
+          (q.topic || '').trim().toLowerCase() === lessonTopic &&
+          (!q.courseId || String(q.courseId) === String(courseIdentifier))
+      );
+      if (courseMatch) return courseMatch;
+      return allQuizzes.find((q) => (q.topic || '').trim().toLowerCase() === lessonTopic) || null;
     }
     return null;
   };
+
+  // Helper: find study materials published for this lesson's topic
+  const findMaterialsForLesson = (lesson) => {
+    if (!lesson || courseMaterials.length === 0) return [];
+    const t = (lesson.topic || '').trim().toLowerCase();
+    const lt = (lesson.title || '').trim().toLowerCase();
+    return courseMaterials.filter((m) => {
+      const mt = (m.topic || '').trim().toLowerCase();
+      return mt && (mt === t || mt === lt);
+    });
+  };
+
+  const matchedMaterialIds = new Set(
+    modules.flatMap((m) =>
+      (m.lessons || []).flatMap((l) => findMaterialsForLesson(l).map((mat) => String(mat._id || mat.title)))
+    )
+  );
+  const additionalCourseMaterials = courseMaterials.filter(
+    (mat) => !matchedMaterialIds.has(String(mat._id || mat.title))
+  );
 
   return (
     <div className="space-y-8 animate-fadeIn max-w-6xl mx-auto pb-12">
@@ -382,7 +421,10 @@ export default function CourseDetailPage() {
                     <div className="divide-y divide-slate-100">
                       {moduleLessons.map((lesson, lIdx) => {
                         const quiz = findQuizForLesson(lesson);
+                        const topicMaterials = findMaterialsForLesson(lesson);
                         const isActiveQuiz = activeQuizForLesson?.mIdx === mIdx && activeQuizForLesson?.lIdx === lIdx;
+                        const safeLessonVideoUrl = getSafeResourceUrl(lesson.videoUrl);
+                        const safeLessonResourceUrl = getSafeResourceUrl(lesson.resourceUrl);
 
                         return (
                           <div key={lesson._id || lIdx} className="px-5 py-4 space-y-3">
@@ -413,35 +455,67 @@ export default function CourseDetailPage() {
                               </div>
                             </div>
 
-                            {/* Bundled content row: video + notes + quiz */}
-                            {(lesson.videoUrl || lesson.content || lesson.resourceUrl || quiz) && (
+                            {/* Bundled content row: video + notes/materials + quiz */}
+                            {(safeLessonVideoUrl || lesson.content || safeLessonResourceUrl || topicMaterials.length > 0 || quiz) && (
                               <div className="ml-8 space-y-2">
                                 {/* Video link */}
-                                {lesson.videoUrl && (
-                                  <a href={lesson.videoUrl} target="_blank" rel="noopener noreferrer"
+                                {safeLessonVideoUrl && (
+                                  <a href={safeLessonVideoUrl} target="_blank" rel="noopener noreferrer"
                                     className="inline-flex items-center gap-2 px-3 py-2 bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold rounded-lg hover:bg-sky-100 transition-colors group/vid">
                                     <Video className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                                     <span className="truncate max-w-xs">{lesson.videoTitle || 'Watch Video Lecture'}</span>
+                                    {lesson.duration && (
+                                      <span className="text-[10px] font-mono text-sky-600">({lesson.duration})</span>
+                                    )}
                                     <ExternalLink className="w-3 h-3 text-sky-400 opacity-0 group-hover/vid:opacity-100" />
                                   </a>
                                 )}
 
-                                {/* Notes / content */}
-                                {lesson.content && (
+                                {/* Inline topic notes / resource */}
+                                {(lesson.content || safeLessonResourceUrl) && (
                                   <div className="p-3 bg-indigo-50/60 border border-indigo-100 rounded-lg">
                                     <div className="flex items-center gap-1.5 mb-1">
                                       <FileText className="w-3 h-3 text-indigo-500" />
                                       <span className="text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">Topic Notes</span>
                                     </div>
-                                    <p className="text-xs text-slate-700 leading-relaxed">{lesson.content}</p>
-                                    {lesson.resourceUrl && (
-                                      <a href={lesson.resourceUrl} target="_blank" rel="noopener noreferrer"
+                                    {lesson.content && (
+                                      <p className="text-xs text-slate-700 leading-relaxed">{lesson.content}</p>
+                                    )}
+                                    {safeLessonResourceUrl && (
+                                      <a href={safeLessonResourceUrl} target="_blank" rel="noopener noreferrer"
                                         className="inline-flex items-center gap-1 mt-2 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900">
                                         <ExternalLink className="w-3 h-3" /> Open Resource
                                       </a>
                                     )}
                                   </div>
                                 )}
+
+                                {/* Published study materials matching this topic */}
+                                {topicMaterials.map((mat, matIdx) => {
+                                  const safeMatUrl = getSafeResourceUrl(mat.resourceUrl);
+                                  return (
+                                    <div key={mat._id || matIdx} className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          <MaterialTypeBadge type={mat.type} />
+                                          <span className="text-xs font-bold text-slate-900">{mat.title}</span>
+                                        </div>
+                                        {mat.duration && (
+                                          <span className="text-[10px] font-mono text-slate-400">{mat.duration}</span>
+                                        )}
+                                      </div>
+                                      {mat.content && (
+                                        <p className="text-xs text-slate-600 leading-relaxed">{mat.content}</p>
+                                      )}
+                                      {safeMatUrl && (
+                                        <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900">
+                                          <ExternalLink className="w-3 h-3" /> Open Study Material
+                                        </a>
+                                      )}
+                                    </div>
+                                  );
+                                })}
 
                                 {/* Quiz button / inline quiz runner */}
                                 {quiz && !isActiveQuiz && (
@@ -450,7 +524,7 @@ export default function CourseDetailPage() {
                                     className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold rounded-lg hover:bg-emerald-100 transition-colors"
                                   >
                                     <Play className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                    Take Topic Quiz · {quiz.title}
+                                    Take Topic Quiz · {quiz.title} ({(quiz.questions || []).length} Qs · Pass {quiz.passingScore || 70}%)
                                   </button>
                                 )}
                                 {quiz && isActiveQuiz && (
@@ -472,6 +546,41 @@ export default function CourseDetailPage() {
           </div>
         )}
       </section>
+
+      {additionalCourseMaterials.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">Additional Course Study Materials</h2>
+            <p className="text-xs text-slate-500 mt-0.5">General study resources published for this course.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {additionalCourseMaterials.map((mat, idx) => {
+              const safeMatUrl = getSafeResourceUrl(mat.resourceUrl);
+              return (
+                <div key={mat._id || idx} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MaterialTypeBadge type={mat.type} />
+                      {mat.topic && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-600">{mat.topic}</span>
+                      )}
+                    </div>
+                    {mat.duration && <span className="text-[10px] font-mono text-slate-400">{mat.duration}</span>}
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900">{mat.title}</h3>
+                  {mat.content && <p className="text-xs text-slate-600 leading-relaxed">{mat.content}</p>}
+                  {safeMatUrl && (
+                    <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
+                      <ExternalLink className="w-3.5 h-3.5" /> Open Study Material
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
