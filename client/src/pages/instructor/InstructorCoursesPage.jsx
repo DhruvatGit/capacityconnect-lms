@@ -128,6 +128,7 @@ export default function InstructorCoursesPage({
               onDeleteCourse={onDeleteCourse}
               onEditCourse={onEditCourse}
               detailPath={`/learner/courses/${course._id}`}
+              instructorMode
             />
           ))}
         </div>

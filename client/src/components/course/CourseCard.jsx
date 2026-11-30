@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, BookOpen, User, ArrowRight, Trash2, Edit2, AlertTriangle, X } from 'lucide-react';
+import { Clock, BookOpen, User, ArrowRight, Trash2, Edit2, AlertTriangle, X, Layers, ClipboardCheck, FileText } from 'lucide-react';
 
-export default function CourseCard({ course, onDeleteCourse, onEditCourse, detailPath }) {
+export default function CourseCard({ course, onDeleteCourse, onEditCourse, detailPath, instructorMode = false, quizzesCount, materialsCount }) {
   const {
     _id,
     title,
@@ -102,12 +102,23 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
           )}
         </div>
 
-        {/* Progress pill on thumbnail */}
+        {/* Progress pill on thumbnail — learner mode only */}
+        {!instructorMode && (
         <div className="absolute bottom-2.5 right-3">
           <span className="px-2.5 py-0.5 text-[11px] font-mono font-semibold bg-slate-950/80 text-emerald-400 rounded-md backdrop-blur-sm">
             {progress}% Completed
           </span>
         </div>
+        )}
+
+        {/* Instructor badge on thumbnail */}
+        {instructorMode && (
+        <div className="absolute bottom-2.5 right-3">
+          <span className="px-2.5 py-0.5 text-[11px] font-mono font-semibold bg-emerald-900/85 text-emerald-300 rounded-md backdrop-blur-sm">
+            {modules.length} Modules
+          </span>
+        </div>
+        )}
       </div>
 
       {/* Body Content */}
@@ -125,7 +136,8 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
           {description}
         </p>
 
-        {/* Progress bar */}
+        {/* Progress bar — learner mode only */}
+        {!instructorMode && (
         <div className="mb-4">
           <div className="flex justify-between items-center text-[11px] mb-1">
             <span className="font-medium text-slate-600">Syllabus Progress</span>
@@ -144,6 +156,25 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
             />
           </div>
         </div>
+        )}
+
+        {/* Instructor stats row — instructor mode only */}
+        {instructorMode && (
+        <div className="mb-4 flex items-center gap-3 text-[11px] font-mono text-slate-600 flex-wrap">
+          <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg">
+            <Layers className="w-3.5 h-3.5 text-slate-400" />
+            {modules.length} Module{modules.length !== 1 ? 's' : ''}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg">
+            <FileText className="w-3.5 h-3.5 text-emerald-500" />
+            {materialsCount != null ? materialsCount : '—'} Material{materialsCount !== 1 ? 's' : ''}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg">
+            <ClipboardCheck className="w-3.5 h-3.5 text-sky-500" />
+            {quizzesCount != null ? quizzesCount : '—'} Quiz{quizzesCount !== 1 ? 'zes' : ''}
+          </span>
+        </div>
+        )}
 
         {/* Metadata Footer */}
         <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
@@ -162,7 +193,7 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
             to={detailPath || `/learner/courses/${_id}`}
             className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors"
           >
-            <span>View Syllabus</span>
+            <span>{instructorMode ? 'Manage Course' : 'View Syllabus'}</span>
             <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
           </Link>
         </div>
