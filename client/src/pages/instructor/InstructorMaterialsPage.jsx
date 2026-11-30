@@ -33,7 +33,7 @@ export default function InstructorMaterialsPage({ courses = [] }) {
 
   const [form, setForm] = useState({
     title: '',
-    courseId: '',
+    courseId: 'demo-course-1',
     topic: '',
     type: 'lecture_notes',
     content: '',
@@ -46,7 +46,7 @@ export default function InstructorMaterialsPage({ courses = [] }) {
   }, []);
 
   useEffect(() => {
-    if (!form.courseId && courses.length > 0) {
+    if (courses.length > 0 && (!form.courseId || form.courseId === 'demo-course-1')) {
       setForm((prev) => ({ ...prev, courseId: courses[0]._id }));
     }
   }, [courses]);

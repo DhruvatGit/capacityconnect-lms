@@ -25,10 +25,16 @@ const app = express();
 // Default to port 5001 (macOS AirPlay Receiver occupies port 5000 by default)
 const PORT = process.env.PORT || 5001;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const LOCAL_ORIGIN_REGEX = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 // Core middleware
 app.use(cors({
-  origin: CLIENT_URL,
+  origin: (origin, callback) => {
+    if (!origin || origin === CLIENT_URL || LOCAL_ORIGIN_REGEX.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS policy: Origin ${origin} is not allowed`));
+  },
   credentials: true,
 }));
 app.use(express.json());

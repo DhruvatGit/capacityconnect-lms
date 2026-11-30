@@ -176,7 +176,7 @@ export default function App() {
                 element={<CoursesPage {...courseProps} />}
               />
               <Route path="/learner/courses/:id" element={<CourseDetailPage />} />
-              <Route path="/learner/quizzes" element={<LearnerQuizzesPage />} />
+              <Route path="/learner/quizzes" element={<LearnerQuizzesPage courses={courses} />} />
               <Route path="/learner/analytics" element={<AnalyticsPage />} />
 
               {/* ── Instructor Portal ── */}

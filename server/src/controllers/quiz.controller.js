@@ -374,20 +374,26 @@ export const submitQuiz = async (req, res, next) => {
     let score = 0;
 
     const results = quiz.questions.map((q, idx) => {
+      const options = Array.isArray(q.options) ? q.options : [];
       const selectedIndex = Array.isArray(answers) ? Number(answers[idx]) : -1;
-      const isCorrect = selectedIndex === q.correctOptionIndex;
+      const isValidSelection = Number.isInteger(selectedIndex) && selectedIndex >= 0 && selectedIndex < options.length;
+      const isCorrect = isValidSelection && selectedIndex === q.correctOptionIndex;
       if (isCorrect) score++;
       return {
         questionId: q._id,
         prompt: q.prompt,
-        selectedOptionIndex: selectedIndex,
+        options,
+        selectedOptionIndex: isValidSelection ? selectedIndex : -1,
+        selectedOptionText: isValidSelection ? options[selectedIndex] : null,
         correctOptionIndex: q.correctOptionIndex,
+        correctOptionText: options[q.correctOptionIndex] ?? null,
         isCorrect,
         explanation: q.explanation || '',
         topic: q.topic || quiz.topic,
       };
     });
 
+    const incorrectCount = totalQuestions - score;
     const percentage = totalQuestions > 0 ? Math.round((score / totalQuestions) * 100) : 0;
     const passed = percentage >= (quiz.passingScore || 60);
 
@@ -400,6 +406,7 @@ export const submitQuiz = async (req, res, next) => {
       learnerId,
       learnerName,
       score,
+      incorrectCount,
       totalQuestions,
       percentage,
       passed,
@@ -416,7 +423,7 @@ export const submitQuiz = async (req, res, next) => {
     }
 
     // Feed quiz results directly into Topic-Wise Analytics
-    await recordQuizToAnalytics({
+    const topicProgress = await recordQuizToAnalytics({
       courseId: quiz.courseId,
       courseTitle: quiz.courseTitle,
       topic: quiz.topic,
@@ -435,6 +442,7 @@ export const submitQuiz = async (req, res, next) => {
       data: {
         ...attemptPayload,
         passingScore: quiz.passingScore || 60,
+        topicProgress,
         results,
       },
     });

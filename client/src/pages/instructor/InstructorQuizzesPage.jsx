@@ -27,7 +27,7 @@ export default function InstructorQuizzesPage({ courses = [] }) {
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [courseId, setCourseId] = useState('');
+  const [courseId, setCourseId] = useState('demo-course-1');
   const [topic, setTopic] = useState('');
   const [passingScore, setPassingScore] = useState(60);
   const [questions, setQuestions] = useState([emptyQuestion()]);
@@ -37,7 +37,7 @@ export default function InstructorQuizzesPage({ courses = [] }) {
   }, []);
 
   useEffect(() => {
-    if (!courseId && courses.length > 0) {
+    if (courses.length > 0 && (!courseId || courseId === 'demo-course-1')) {
       setCourseId(courses[0]._id);
     }
   }, [courses]);
@@ -93,10 +93,20 @@ export default function InstructorQuizzesPage({ courses = [] }) {
       return;
     }
 
-    const validQuestions = questions.map((q) => ({
-      ...q,
-      options: q.options.filter((o) => o.trim() !== ''),
-    }));
+    const validQuestions = questions.map((q) => {
+      const keptEntries = q.options
+        .map((opt, idx) => ({ text: opt.trim(), wasCorrect: idx === q.correctOptionIndex }))
+        .filter((entry) => entry.text !== '');
+      const remappedCorrectIdx = Math.max(
+        0,
+        keptEntries.findIndex((entry) => entry.wasCorrect)
+      );
+      return {
+        ...q,
+        options: keptEntries.map((entry) => entry.text),
+        correctOptionIndex: remappedCorrectIdx,
+      };
+    });
 
     for (let i = 0; i < validQuestions.length; i++) {
       if (!validQuestions[i].prompt.trim() || validQuestions[i].options.length < 2) {

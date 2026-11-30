@@ -16,5 +16,6 @@ router.get('/attempts/all', getQuizAttempts);
 router.get('/:id', getQuizById);
 router.delete('/:id', deleteQuiz);
 router.post('/:id/submit', submitQuiz);
+router.post('/:id/attempt', submitQuiz);
 
 export default router;

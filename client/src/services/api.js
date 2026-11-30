@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/api',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   headers: {
     'Content-Type': 'application/json',
   },
@@ -76,7 +76,7 @@ export const deleteQuiz = async (id) => {
 };
 
 export const submitQuiz = async (id, payload) => {
-  const response = await api.post(`/quizzes/${id}/submit`, payload);
+  const response = await api.post(`/quizzes/${id}/attempt`, payload);
   return response.data;
 };
 
