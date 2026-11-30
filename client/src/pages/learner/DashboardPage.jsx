@@ -2,14 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpen,
-  GraduationCap,
-  Clock,
   CheckCircle2,
   TrendingUp,
   ArrowRight,
   Sparkles,
   Layers,
-  Database,
 } from 'lucide-react';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
@@ -57,7 +54,7 @@ export default function DashboardPage({
         <div className="relative z-10 max-w-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-medium mb-3">
             <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Capacity Connect Prototype • Live Demonstration</span>
+            <span>Capacity Connect LMS</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2">
             Welcome to the Learning Portal
@@ -131,8 +128,7 @@ export default function DashboardPage({
             <p className="text-xs font-medium text-slate-500 uppercase tracking-wider font-mono">
               Topic Analytics
             </p>
-            <p className="text-base font-bold text-indigo-600 mt-0.5">Engine Active</p>
-            <p className="text-[10px] text-slate-400">Preview Mode</p>
+            <p className="text-base font-bold text-indigo-600 mt-0.5">View Analytics</p>
           </div>
         </div>
       </div>
@@ -213,12 +209,12 @@ export default function DashboardPage({
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">
               Featured Curricula
             </h2>
-            <p className="text-xs text-slate-500">Live courses loaded directly from MongoDB Atlas</p>
+            <p className="text-xs text-slate-500">Your enrolled courses</p>
           </div>
         </div>
 
         {loading ? (
-          <LoadingSpinner message="Querying courses from MongoDB..." />
+          <LoadingSpinner message="Loading your courses..." />
         ) : courses.length === 0 ? (
           <EmptyState onAddCourse={onOpenCreateModal} onSeedDemo={onSeedDemo} />
         ) : (

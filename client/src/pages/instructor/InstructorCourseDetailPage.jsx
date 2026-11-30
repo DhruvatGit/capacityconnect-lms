@@ -286,10 +286,6 @@ export default function InstructorCourseDetailPage({
             </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-emerald-50/80 border border-emerald-200 text-[11px] text-emerald-900 leading-relaxed">
-            <span className="font-semibold block mb-0.5">Instructor Portal Sync:</span>
-            Study materials and quizzes published for this course appear immediately in the Learner course view and Quiz workspace.
-          </div>
         </div>
       </div>
 
