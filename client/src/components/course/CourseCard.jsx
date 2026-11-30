@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, BookOpen, User, ArrowRight, Trash2, Edit2, AlertTriangle, X } from 'lucide-react';
 
-export default function CourseCard({ course, onDeleteCourse, onEditCourse }) {
+export default function CourseCard({ course, onDeleteCourse, onEditCourse, detailPath }) {
   const {
     _id,
     title,
@@ -159,7 +159,7 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse }) {
           </div>
 
           <Link
-            to={`/courses/${_id}`}
+            to={detailPath || `/learner/courses/${_id}`}
             className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors"
           >
             <span>View Syllabus</span>

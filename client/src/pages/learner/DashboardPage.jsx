@@ -68,14 +68,14 @@ export default function DashboardPage({
 
           <div className="flex flex-wrap gap-3">
             <Link
-              to="/courses"
+              to="/learner/courses"
               className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-600/30 transition-all"
             >
               <BookOpen className="w-4 h-4" />
               <span>Browse Full Catalog</span>
             </Link>
             <Link
-              to="/analytics"
+              to="/learner/analytics"
               className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition-colors"
             >
               <TrendingUp className="w-4 h-4 text-indigo-400" />
@@ -151,7 +151,7 @@ export default function DashboardPage({
               <p className="text-xs text-slate-500">Pick up where you left off</p>
             </div>
             <Link
-              to="/courses"
+              to="/learner/courses"
               className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
             >
               <span>View All Courses</span>
@@ -192,7 +192,7 @@ export default function DashboardPage({
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500">{course.instructor}</span>
                     <Link
-                      to={`/courses/${course._id}`}
+                      to={`/learner/courses/${course._id}`}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-3 py-1.5 rounded-lg transition-colors"
                     >
                       <span>Continue</span>

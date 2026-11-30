@@ -38,5 +38,73 @@ export const deleteCourse = async (id) => {
   return response.data;
 };
 
+// Study Materials
+export const getMaterials = async (params = {}) => {
+  const response = await api.get('/materials', { params });
+  return response.data;
+};
+
+export const createMaterial = async (materialData) => {
+  const response = await api.post('/materials', materialData);
+  return response.data;
+};
+
+export const deleteMaterial = async (id) => {
+  const response = await api.delete(`/materials/${id}`);
+  return response.data;
+};
+
+// Quizzes & Attempts
+export const getQuizzes = async (params = {}) => {
+  const response = await api.get('/quizzes', { params });
+  return response.data;
+};
+
+export const getQuizById = async (id, params = {}) => {
+  const response = await api.get(`/quizzes/${id}`, { params });
+  return response.data;
+};
+
+export const createQuiz = async (quizData) => {
+  const response = await api.post('/quizzes', quizData);
+  return response.data;
+};
+
+export const deleteQuiz = async (id) => {
+  const response = await api.delete(`/quizzes/${id}`);
+  return response.data;
+};
+
+export const submitQuiz = async (id, payload) => {
+  const response = await api.post(`/quizzes/${id}/submit`, payload);
+  return response.data;
+};
+
+export const getQuizAttempts = async (params = {}) => {
+  const response = await api.get('/quizzes/attempts/all', { params });
+  return response.data;
+};
+
+// Topic-Wise & Cohort Analytics
+export const getTopicAnalytics = async (params = {}) => {
+  const response = await api.get('/analytics/topics', { params });
+  return response.data;
+};
+
+export const getAnalyticsSummary = async (params = {}) => {
+  const response = await api.get('/analytics/summary', { params });
+  return response.data;
+};
+
+export const getInstructorAnalytics = async () => {
+  const response = await api.get('/analytics/instructor');
+  return response.data;
+};
+
+export const recordPracticeAttempt = async (data) => {
+  const response = await api.post('/analytics/practice', data);
+  return response.data;
+};
+
 export default api;
 

@@ -1,6 +1,13 @@
 import mongoose from 'mongoose';
 import Course from '../models/Course.js';
-import { seedCourses } from '../seeds/seedCourses.js';
+import { seedCourses, demoCourses } from '../seeds/seedCourses.js';
+
+// In-memory fallback store used ONLY when MongoDB is disconnected
+let inMemoryCourses = demoCourses.map((c, idx) => ({
+  _id: `demo-course-${idx + 1}`,
+  ...c,
+  createdAt: new Date(Date.now() - 86400000 * (4 - idx)).toISOString(),
+}));
 
 /**
  * GET /api/courses
@@ -15,6 +22,24 @@ import { seedCourses } from '../seeds/seedCourses.js';
 export const getCourses = async (req, res, next) => {
   try {
     const { category, search } = req.query;
+
+    if (mongoose.connection.readyState !== 1) {
+      let list = inMemoryCourses.filter((c) => c.isPublished !== false);
+      if (category && category !== 'All') {
+        list = list.filter((c) => c.category === category);
+      }
+      if (search) {
+        const q = search.toLowerCase();
+        list = list.filter(
+          (c) =>
+            (c.title || '').toLowerCase().includes(q) ||
+            (c.description || '').toLowerCase().includes(q) ||
+            (c.instructor || '').toLowerCase().includes(q)
+        );
+      }
+      return res.status(200).json({ success: true, count: list.length, data: list });
+    }
+
     const filter = { isPublished: true };
 
     if (category && category !== 'All') {
@@ -48,6 +73,14 @@ export const getCourses = async (req, res, next) => {
 export const getCourseById = async (req, res, next) => {
   try {
     const { id } = req.params;
+
+    if (mongoose.connection.readyState !== 1) {
+      const course = inMemoryCourses.find((c) => String(c._id) === String(id));
+      if (!course) {
+        return res.status(404).json({ success: false, message: 'Course not found' });
+      }
+      return res.status(200).json({ success: true, data: course });
+    }
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({
@@ -121,6 +154,30 @@ export const createCourse = async (req, res, next) => {
       },
     ];
 
+    if (mongoose.connection.readyState !== 1) {
+      const newCourse = {
+        _id: `demo-course-${Date.now()}`,
+        title: title.trim(),
+        description: description.trim(),
+        category: category.trim(),
+        instructor: instructor.trim(),
+        level,
+        duration,
+        thumbnailUrl: thumbnailUrl || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
+        modules: initialModules,
+        organizationId: 'org-demo-default',
+        progress: 0,
+        isPublished: true,
+        createdAt: new Date().toISOString(),
+      };
+      inMemoryCourses.unshift(newCourse);
+      return res.status(201).json({
+        success: true,
+        message: 'Course created successfully',
+        data: newCourse,
+      });
+    }
+
     const newCourse = await Course.create({
       title: title.trim(),
       description: description.trim(),
@@ -159,6 +216,19 @@ export const createCourse = async (req, res, next) => {
 export const updateCourse = async (req, res, next) => {
   try {
     const { id } = req.params;
+
+    if (mongoose.connection.readyState !== 1) {
+      const idx = inMemoryCourses.findIndex((c) => String(c._id) === String(id));
+      if (idx === -1) {
+        return res.status(404).json({ success: false, message: 'Course not found' });
+      }
+      inMemoryCourses[idx] = { ...inMemoryCourses[idx], ...req.body };
+      return res.status(200).json({
+        success: true,
+        message: 'Course updated successfully',
+        data: inMemoryCourses[idx],
+      });
+    }
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({
@@ -244,6 +314,19 @@ export const deleteCourse = async (req, res, next) => {
   try {
     const { id } = req.params;
 
+    if (mongoose.connection.readyState !== 1) {
+      const idx = inMemoryCourses.findIndex((c) => String(c._id) === String(id));
+      if (idx === -1) {
+        return res.status(404).json({ success: false, message: 'Course not found' });
+      }
+      const [removed] = inMemoryCourses.splice(idx, 1);
+      return res.status(200).json({
+        success: true,
+        message: `Course "${removed.title}" deleted successfully`,
+        data: { _id: removed._id, title: removed.title },
+      });
+    }
+
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({
         success: false,
@@ -276,6 +359,20 @@ export const deleteCourse = async (req, res, next) => {
  */
 export const triggerSeedCourses = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      inMemoryCourses = demoCourses.map((c, idx) => ({
+        _id: `demo-course-${idx + 1}`,
+        ...c,
+        createdAt: new Date(Date.now() - 86400000 * (4 - idx)).toISOString(),
+      }));
+      return res.status(200).json({
+        success: true,
+        message: 'Demo courses refreshed',
+        count: inMemoryCourses.length,
+        data: inMemoryCourses,
+      });
+    }
+
     const result = await seedCourses();
     const allCourses = await Course.find({ isPublished: true });
 

@@ -7,6 +7,9 @@ import { fileURLToPath } from 'url';
 import { connectDB } from './config/db.js';
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
 import courseRoutes from './routes/course.routes.js';
+import materialRoutes from './routes/material.routes.js';
+import quizRoutes from './routes/quiz.routes.js';
+import analyticsRoutes from './routes/analytics.routes.js';
 import Course from './models/Course.js';
 import { seedCourses } from './seeds/seedCourses.js';
 
@@ -58,6 +61,9 @@ app.get('/api/health', (req, res) => {
 
 // Primary API Routes
 app.use('/api/courses', courseRoutes);
+app.use('/api/materials', materialRoutes);
+app.use('/api/quizzes', quizRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 // Catch-all for unmatched routes
 app.use(notFoundHandler);

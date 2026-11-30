@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Search, Plus, Filter, BookOpen, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Search, ClipboardCheck, X } from 'lucide-react';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -10,10 +11,7 @@ export default function CoursesPage({
   loading,
   error,
   onRetry,
-  onOpenCreateModal,
   onSeedDemo,
-  onDeleteCourse,
-  onEditCourse,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -53,13 +51,13 @@ export default function CoursesPage({
           </p>
         </div>
 
-        <button
-          onClick={onOpenCreateModal}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-lg shadow-sm shadow-indigo-600/30 transition-all self-start sm:self-auto"
+        <Link
+          to="/learner/quizzes"
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm shadow-indigo-600/30 transition-all self-start sm:self-auto"
         >
-          <Plus className="w-4 h-4" />
-          <span>Add Course</span>
-        </button>
+          <ClipboardCheck className="w-4 h-4" />
+          <span>Quizzes & Practice</span>
+        </Link>
       </div>
 
       {/* Filter and Search Bar */}
@@ -150,8 +148,7 @@ export default function CoursesPage({
             <CourseCard
               key={course._id}
               course={course}
-              onDeleteCourse={onDeleteCourse}
-              onEditCourse={onEditCourse}
+              detailPath={`/learner/courses/${course._id}`}
             />
           ))}
         </div>

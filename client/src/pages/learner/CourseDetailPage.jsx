@@ -91,7 +91,7 @@ export default function CourseDetailPage() {
     return (
       <div className="space-y-4">
         <Link
-          to="/courses"
+          to="/learner/courses"
           className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -128,7 +128,7 @@ export default function CourseDetailPage() {
     <div className="space-y-8 animate-fadeIn max-w-6xl mx-auto pb-12">
       {/* Back Link */}
       <Link
-        to="/courses"
+        to="/learner/courses"
         className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-600 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
