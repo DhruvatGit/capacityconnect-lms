@@ -9,6 +9,72 @@ let inMemoryCourses = demoCourses.map((c, idx) => ({
   createdAt: new Date(Date.now() - 86400000 * (4 - idx)).toISOString(),
 }));
 
+const DEMO_COURSE_ID_REGEX = /^demo-course-(\d+)$/;
+
+/**
+ * Finds an in-memory course matching across _id and id.
+ */
+export const findInMemoryCourseById = (courseId) => {
+  if (!courseId) return null;
+  const target = String(courseId);
+  return (
+    inMemoryCourses.find(
+      (c) => String(c._id) === target || (c.id !== undefined && String(c.id) === target)
+    ) || null
+  );
+};
+
+/**
+ * Resolves all known identifiers (id, _id, demo-course alias) and course metadata
+ * for a given raw courseId across both MongoDB and in-memory fallback modes.
+ */
+export const resolveCourseIdentifiers = async (rawCourseId) => {
+  if (!rawCourseId) return { candidateIds: [], course: null };
+
+  const target = String(rawCourseId);
+  const candidateSet = new Set([target]);
+  const isDbConnected = mongoose.connection.readyState === 1;
+
+  if (!isDbConnected) {
+    const course = findInMemoryCourseById(target);
+    if (course) {
+      if (course._id) candidateSet.add(String(course._id));
+      if (course.id) candidateSet.add(String(course.id));
+    }
+    return { candidateIds: Array.from(candidateSet), course };
+  }
+
+  let course = null;
+  if (mongoose.Types.ObjectId.isValid(target)) {
+    course = await Course.findById(target).lean();
+    if (course) {
+      candidateSet.add(String(course._id));
+      const demoIdx = demoCourses.findIndex(
+        (dc) => dc.title.toLowerCase() === String(course.title || '').toLowerCase()
+      );
+      if (demoIdx !== -1) {
+        candidateSet.add(`demo-course-${demoIdx + 1}`);
+      }
+    }
+  } else {
+    const demoMatch = target.match(DEMO_COURSE_ID_REGEX);
+    if (demoMatch) {
+      const idx = Number(demoMatch[1]) - 1;
+      const template = demoCourses[idx];
+      if (template) {
+        course = await Course.findOne({ title: template.title }).lean();
+        if (course) {
+          candidateSet.add(String(course._id));
+        } else {
+          course = { _id: target, title: template.title };
+        }
+      }
+    }
+  }
+
+  return { candidateIds: Array.from(candidateSet), course };
+};
+
 /**
  * GET /api/courses
  * Returns courses stored in MongoDB.
@@ -75,7 +141,7 @@ export const getCourseById = async (req, res, next) => {
     const { id } = req.params;
 
     if (mongoose.connection.readyState !== 1) {
-      const course = inMemoryCourses.find((c) => String(c._id) === String(id));
+      const course = findInMemoryCourseById(id);
       if (!course) {
         return res.status(404).json({ success: false, message: 'Course not found' });
       }
@@ -83,6 +149,17 @@ export const getCourseById = async (req, res, next) => {
     }
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
+      const demoMatch = String(id).match(DEMO_COURSE_ID_REGEX);
+      if (demoMatch) {
+        const idx = Number(demoMatch[1]) - 1;
+        const template = demoCourses[idx];
+        if (template) {
+          const demoCourseDoc = await Course.findOne({ title: template.title });
+          if (demoCourseDoc) {
+            return res.status(200).json({ success: true, data: demoCourseDoc });
+          }
+        }
+      }
       return res.status(404).json({
         success: false,
         message: 'Course not found (invalid ID format)',

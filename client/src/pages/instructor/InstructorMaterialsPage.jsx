@@ -1,12 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
-  FileText,
   Plus,
   Trash2,
   ExternalLink,
-  Video,
-  BookOpen,
-  Layers,
   Clock,
   CheckCircle2,
   AlertCircle,
@@ -14,14 +10,12 @@ import {
 import { getMaterials, createMaterial, deleteMaterial } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-
-const TYPE_LABELS = {
-  lecture_notes: { label: 'Lecture Notes', icon: FileText, badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  video: { label: 'Video Lecture', icon: Video, badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  slides: { label: 'Slides / Deck', icon: Layers, badge: 'bg-sky-50 text-sky-700 border-sky-200' },
-  reading: { label: 'Reading', icon: BookOpen, badge: 'bg-amber-50 text-amber-700 border-amber-200' },
-  reference_link: { label: 'Reference Link', icon: ExternalLink, badge: 'bg-slate-100 text-slate-700 border-slate-200' },
-};
+import {
+  getMaterialTypeMeta,
+  extractCourseIdentifier,
+  doesMaterialMatchCourse,
+  getSafeResourceUrl,
+} from '../../utils/materials';
 
 export default function InstructorMaterialsPage({ courses = [] }) {
   const [materials, setMaterials] = useState([]);
@@ -31,25 +25,33 @@ export default function InstructorMaterialsPage({ courses = [] }) {
   const [successMsg, setSuccessMsg] = useState('');
   const [filterCourseId, setFilterCourseId] = useState('all');
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     title: '',
-    courseId: 'demo-course-1',
+    courseId: courses.length > 0 ? extractCourseIdentifier(courses[0]) : '',
     topic: '',
     type: 'lecture_notes',
     content: '',
     resourceUrl: '',
     durationMinutes: 15,
-  });
+  }));
 
   useEffect(() => {
     fetchMaterials();
   }, []);
 
   useEffect(() => {
-    if (courses.length > 0 && (!form.courseId || form.courseId === 'demo-course-1')) {
-      setForm((prev) => ({ ...prev, courseId: courses[0]._id }));
+    if (courses.length > 0) {
+      const hasMatchingCourse = courses.some(
+        (c) => extractCourseIdentifier(c) === String(form.courseId)
+      );
+      if (!form.courseId || !hasMatchingCourse) {
+        setForm((prev) => ({
+          ...prev,
+          courseId: extractCourseIdentifier(courses[0]),
+        }));
+      }
     }
-  }, [courses]);
+  }, [courses, form.courseId]);
 
   const fetchMaterials = async () => {
     try {
@@ -76,7 +78,9 @@ export default function InstructorMaterialsPage({ courses = [] }) {
       return;
     }
 
-    const selectedCourse = courses.find((c) => String(c._id) === String(form.courseId));
+    const selectedCourse = courses.find(
+      (c) => extractCourseIdentifier(c) === String(form.courseId)
+    );
 
     try {
       setSubmitting(true);
@@ -115,8 +119,15 @@ export default function InstructorMaterialsPage({ courses = [] }) {
     }
   };
 
-  const displayedMaterials = materials.filter(
-    (m) => filterCourseId === 'all' || String(m.courseId) === String(filterCourseId)
+  const selectedFilterCourse =
+    filterCourseId === 'all'
+      ? null
+      : courses.find((c) => extractCourseIdentifier(c) === String(filterCourseId));
+
+  const displayedMaterials = materials.filter((m) =>
+    filterCourseId === 'all'
+      ? true
+      : doesMaterialMatchCourse(m, selectedFilterCourse, filterCourseId)
   );
 
   return (
@@ -156,12 +167,15 @@ export default function InstructorMaterialsPage({ courses = [] }) {
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 required
               >
-                {courses.length === 0 && <option value="demo-course-1">Full-Stack Web Architecture</option>}
-                {courses.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.title}
-                  </option>
-                ))}
+                {courses.length === 0 && <option value="">Loading courses...</option>}
+                {courses.map((c) => {
+                  const cid = extractCourseIdentifier(c);
+                  return (
+                    <option key={cid} value={cid}>
+                      {c.title}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -267,11 +281,14 @@ export default function InstructorMaterialsPage({ courses = [] }) {
               className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-slate-700"
             >
               <option value="all">All Courses</option>
-              {courses.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.title}
-                </option>
-              ))}
+              {courses.map((c) => {
+                const cid = extractCourseIdentifier(c);
+                return (
+                  <option key={cid} value={cid}>
+                    {c.title}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -286,11 +303,13 @@ export default function InstructorMaterialsPage({ courses = [] }) {
           ) : (
             <div className="space-y-3">
               {displayedMaterials.map((mat) => {
-                const meta = TYPE_LABELS[mat.type] || TYPE_LABELS.lecture_notes;
+                const meta = getMaterialTypeMeta(mat.type);
                 const Icon = meta.icon;
+                const safeResourceUrl = getSafeResourceUrl(mat.resourceUrl);
+                const notesText = mat.content || mat.summary || mat.notes;
                 return (
                   <div
-                    key={mat._id}
+                    key={mat._id || mat.id}
                     className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition-shadow space-y-2"
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -309,7 +328,7 @@ export default function InstructorMaterialsPage({ courses = [] }) {
                       </div>
 
                       <button
-                        onClick={() => handleDelete(mat._id)}
+                        onClick={() => handleDelete(mat._id || mat.id)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                         title="Remove material"
                       >
@@ -317,8 +336,8 @@ export default function InstructorMaterialsPage({ courses = [] }) {
                       </button>
                     </div>
 
-                    {mat.content && (
-                      <p className="text-xs text-slate-600 leading-relaxed">{mat.content}</p>
+                    {notesText && (
+                      <p className="text-xs text-slate-600 leading-relaxed">{notesText}</p>
                     )}
 
                     <div className="pt-2 flex items-center justify-between text-[11px] text-slate-400 font-mono border-t border-slate-100">
@@ -326,11 +345,11 @@ export default function InstructorMaterialsPage({ courses = [] }) {
                         <Clock className="w-3 h-3" />
                         {mat.durationMinutes || 15} mins read/watch
                       </span>
-                      {mat.resourceUrl && (
+                      {safeResourceUrl && (
                         <a
-                          href={mat.resourceUrl}
+                          href={safeResourceUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-900 font-semibold"
                         >
                           <span>Open Resource</span>

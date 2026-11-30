@@ -1,9 +1,9 @@
 import mongoose from 'mongoose';
 import StudyMaterial from '../models/StudyMaterial.js';
 import Course from '../models/Course.js';
+import { resolveCourseIdentifiers } from './course.controller.js';
 
-// In-memory fallback store when MongoDB is disconnected
-const inMemoryMaterials = [
+const initialDemoMaterials = [
   {
     _id: 'demo-mat-1',
     title: 'HTTP Request Lifecycle & Status Codes Cheat Sheet',
@@ -58,23 +58,92 @@ const inMemoryMaterials = [
   },
 ];
 
+// In-memory fallback store when MongoDB is disconnected
+const inMemoryMaterials = initialDemoMaterials.map((m) => ({ ...m }));
+
+let hasCheckedMongoSeed = false;
+
+const extractMaterialCourseId = (mat) =>
+  String(
+    mat?.courseId?._id ??
+      mat?.courseId?.id ??
+      mat?.courseId ??
+      mat?.course?._id ??
+      mat?.course?.id ??
+      ''
+  );
+
+/**
+ * Seeds initial study materials into MongoDB once when the collection is empty
+ * and demonstration courses exist, binding each material to its real Course._id.
+ */
+export const ensureMaterialsSeeded = async () => {
+  if (mongoose.connection.readyState !== 1 || hasCheckedMongoSeed) return;
+  try {
+    const existingCount = await StudyMaterial.countDocuments();
+    if (existingCount > 0) {
+      hasCheckedMongoSeed = true;
+      return;
+    }
+
+    const dbCourses = await Course.find().lean();
+    if (dbCourses.length === 0) {
+      // Wait until courses are available before seeding materials
+      return;
+    }
+
+    const docsToInsert = initialDemoMaterials.map(({ _id, createdAt, ...mat }) => {
+      const matchedCourse = dbCourses.find(
+        (c) =>
+          c.title &&
+          mat.courseTitle &&
+          c.title.trim().toLowerCase() === mat.courseTitle.trim().toLowerCase()
+      );
+      return {
+        ...mat,
+        courseId: matchedCourse ? String(matchedCourse._id) : String(mat.courseId),
+      };
+    });
+
+    await StudyMaterial.insertMany(docsToInsert);
+    hasCheckedMongoSeed = true;
+  } catch (err) {
+    console.warn(`[Materials] Non-fatal seed check error: ${err.message}`);
+  }
+};
+
 /**
  * GET /api/materials
- * List study materials (optionally filtered by courseId or topic)
+ * List study materials (optionally filtered by courseId/id/_id or topic)
  */
 export const getMaterials = async (req, res, next) => {
   try {
-    const { courseId, topic } = req.query;
+    const { courseId, id, _id, topic } = req.query;
+    const requestedCourseId = courseId || id || _id;
     const isDbConnected = mongoose.connection.readyState === 1;
 
     if (!isDbConnected) {
       let filtered = [...inMemoryMaterials];
-      if (courseId && courseId !== 'all') {
-        filtered = filtered.filter((m) => String(m.courseId) === String(courseId));
+      if (requestedCourseId && requestedCourseId !== 'all') {
+        const { candidateIds, course } = await resolveCourseIdentifiers(requestedCourseId);
+        const candidateSet = new Set(candidateIds.map(String));
+        filtered = filtered.filter((m) => {
+          const matCourseId = extractMaterialCourseId(m);
+          if (candidateSet.has(matCourseId)) return true;
+          if (
+            matCourseId.startsWith('demo-course-') &&
+            course?.title &&
+            m.courseTitle &&
+            m.courseTitle.trim().toLowerCase() === course.title.trim().toLowerCase()
+          ) {
+            return true;
+          }
+          return false;
+        });
       }
       if (topic) {
         const q = topic.toLowerCase();
-        filtered = filtered.filter((m) => m.topic.toLowerCase().includes(q));
+        filtered = filtered.filter((m) => (m.topic || '').toLowerCase().includes(q));
       }
       return res.status(200).json({
         success: true,
@@ -83,8 +152,14 @@ export const getMaterials = async (req, res, next) => {
       });
     }
 
+    await ensureMaterialsSeeded();
+
     const filter = {};
-    if (courseId && courseId !== 'all') filter.courseId = courseId;
+    if (requestedCourseId && requestedCourseId !== 'all') {
+      const { candidateIds } = await resolveCourseIdentifiers(requestedCourseId);
+      filter.courseId =
+        candidateIds.length > 1 ? { $in: candidateIds } : candidateIds[0];
+    }
     if (topic) filter.topic = { $regex: topic, $options: 'i' };
 
     const materials = await StudyMaterial.find(filter).sort({ createdAt: -1 });
@@ -107,37 +182,57 @@ export const createMaterial = async (req, res, next) => {
     const {
       title,
       courseId,
+      id,
+      _id,
       courseTitle,
       topic,
       type = 'lecture_notes',
       content = '',
+      summary = '',
+      notes = '',
       resourceUrl = '',
       durationMinutes = 15,
       createdBy = 'Dr. Sarah Mitchell',
     } = req.body;
 
+    const rawCourseId =
+      (courseId && typeof courseId === 'object'
+        ? courseId._id || courseId.id
+        : courseId) ||
+      id ||
+      _id;
+
     if (!title || !title.trim()) {
       return res.status(400).json({ success: false, message: 'Material title is required' });
     }
-    if (!courseId) {
+    if (!rawCourseId) {
       return res.status(400).json({ success: false, message: 'Course selection is required' });
     }
     if (!topic || !topic.trim()) {
       return res.status(400).json({ success: false, message: 'Topic tag is required' });
     }
 
+    const resolvedContent = String(content || summary || notes || '').trim();
     const isDbConnected = mongoose.connection.readyState === 1;
+    const { course: resolvedCourse } = await resolveCourseIdentifiers(rawCourseId);
+    const canonicalCourseId = resolvedCourse?._id
+      ? String(resolvedCourse._id)
+      : String(rawCourseId);
+    const resolvedCourseTitle =
+      (courseTitle && courseTitle.trim()) ||
+      resolvedCourse?.title ||
+      'Selected Course';
 
     if (!isDbConnected) {
       const newMat = {
         _id: `demo-mat-${Date.now()}`,
         title: title.trim(),
-        courseId: String(courseId),
-        courseTitle: courseTitle || 'Selected Course',
+        courseId: canonicalCourseId,
+        courseTitle: resolvedCourseTitle,
         topic: topic.trim(),
         type,
-        content: content.trim(),
-        resourceUrl: resourceUrl.trim(),
+        content: resolvedContent,
+        resourceUrl: String(resourceUrl || '').trim(),
         durationMinutes: Math.max(1, Number(durationMinutes) || 15),
         createdBy,
         createdAt: new Date().toISOString(),
@@ -150,20 +245,16 @@ export const createMaterial = async (req, res, next) => {
       });
     }
 
-    let resolvedCourseTitle = courseTitle;
-    if (!resolvedCourseTitle && mongoose.Types.ObjectId.isValid(courseId)) {
-      const course = await Course.findById(courseId);
-      if (course) resolvedCourseTitle = course.title;
-    }
+    await ensureMaterialsSeeded();
 
     const created = await StudyMaterial.create({
       title: title.trim(),
-      courseId: String(courseId),
-      courseTitle: resolvedCourseTitle || 'Course',
+      courseId: canonicalCourseId,
+      courseTitle: resolvedCourseTitle,
       topic: topic.trim(),
       type,
-      content: content.trim(),
-      resourceUrl: resourceUrl.trim(),
+      content: resolvedContent,
+      resourceUrl: String(resourceUrl || '').trim(),
       durationMinutes: Math.max(1, Number(durationMinutes) || 15),
       createdBy,
     });

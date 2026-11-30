@@ -12,6 +12,7 @@ import quizRoutes from './routes/quiz.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
 import Course from './models/Course.js';
 import { seedCourses } from './seeds/seedCourses.js';
+import { ensureMaterialsSeeded } from './controllers/material.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,6 +89,7 @@ const startServer = async () => {
         console.log('[Server] No courses detected. Populating initial demonstration courses...');
         await seedCourses();
       }
+      await ensureMaterialsSeeded();
     } catch (seedErr) {
       console.warn(`[Server] Non-fatal seed check error: ${seedErr.message}`);
     }
