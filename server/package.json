@@ -7,11 +7,12 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node tests/setup.test.js && node tests/auth.test.js",
+    "test": "node tests/setup.test.js && node tests/auth.test.js && node tests/quiz.ai.test.js",
     "test:e2e": "NODE_ENV=test node tests/e2e.lms.test.js",
     "change-password": "node src/scripts/changeAdminPassword.js"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

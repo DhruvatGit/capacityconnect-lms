@@ -319,7 +319,7 @@ async function runE2E() {
       assert.equal(materialA.hasFile, true);
     });
 
-    await step('8. Instructor creates & publishes quiz, and AI status/draft checks work gracefully', async () => {
+    await step('8. Instructor tests Gemini AI status + draft quiz generation, edits draft, and publishes quiz', async () => {
       const aiStatusRes = await apiReq(baseUrl, 'GET', '/quizzes/ai-status', { token: instTokenA });
       assert.equal(aiStatusRes.status, 200);
       assert.equal(typeof aiStatusRes.data.data.configured, 'boolean');
@@ -327,10 +327,47 @@ async function runE2E() {
       if (!aiStatusRes.data.data.configured) {
         const aiGenRes = await apiReq(baseUrl, 'POST', '/quizzes/ai-generate', {
           token: instTokenA,
-          body: { topic: 'JWT Security', materialId: materialA._id },
+          body: { courseId: courseA._id, topic: 'JWT Security', materialId: materialA._id },
         });
         assert.equal(aiGenRes.status, 503);
         assert.equal(aiGenRes.data.code, 'AI_NOT_CONFIGURED');
+      } else {
+        // Test real Gemini draft generation, verify saved as draft, edit it, and publish manually
+        const aiGenRes = await apiReq(baseUrl, 'POST', '/quizzes/ai-generate', {
+          token: instTokenA,
+          body: {
+            courseId: courseA._id,
+            topic: 'JWT Security',
+            difficulty: 'Beginner',
+            numQuestions: 2,
+            materialId: materialA._id,
+          },
+        });
+        assert.equal(aiGenRes.status, 201);
+        assert.equal(aiGenRes.data.data.isPublished, false, 'AI-generated quiz MUST be saved as draft');
+        assert.equal(aiGenRes.data.data.questions.length, 2);
+        assert.ok(aiGenRes.data.data.questions[0].prompt);
+        assert.ok(aiGenRes.data.data.questions[0].options.length >= 2);
+        assert.ok(aiGenRes.data.data.questions[0].explanation);
+
+        const aiDraftId = aiGenRes.data.data._id;
+
+        // Edit the saved draft and publish it manually
+        const editDraftRes = await apiReq(baseUrl, 'PUT', `/quizzes/${aiDraftId}`, {
+          token: instTokenA,
+          body: {
+            title: `${aiGenRes.data.data.title} (Reviewed)`,
+            isPublished: true,
+          },
+        });
+        assert.equal(editDraftRes.status, 200);
+        assert.equal(editDraftRes.data.data.isPublished, true);
+
+        // Clean up extra AI quiz so step 12/13 counts stay deterministic (only quizA attempted)
+        const delDraftRes = await apiReq(baseUrl, 'DELETE', `/quizzes/${aiDraftId}`, {
+          token: instTokenA,
+        });
+        assert.equal(delDraftRes.status, 200);
       }
 
       const qRes = await apiReq(baseUrl, 'POST', '/quizzes', {

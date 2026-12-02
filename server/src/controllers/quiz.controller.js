@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { GoogleGenAI, Type } from '@google/genai';
 import Quiz, { QuizAttempt } from '../models/Quiz.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
@@ -24,7 +25,7 @@ function getConfiguredAIProvider() {
       configured: true,
       provider: 'gemini',
       apiKey: process.env.GEMINI_API_KEY.trim(),
-      model: (process.env.GEMINI_MODEL || 'gemini-2.0-flash').trim(),
+      model: (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite').trim(),
     };
   }
   if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim()) {
@@ -36,6 +37,46 @@ function getConfiguredAIProvider() {
     };
   }
   return { configured: false, provider: null, apiKey: null, model: null };
+}
+
+function validateGeneratedQuestions(rawQuestions, defaultTopic) {
+  if (!Array.isArray(rawQuestions)) return [];
+
+  const validated = [];
+  for (const q of rawQuestions) {
+    if (!q || typeof q !== 'object') continue;
+
+    const rawPrompt = typeof q.prompt === 'string' ? q.prompt : q.questionText;
+    const prompt = typeof rawPrompt === 'string' ? rawPrompt.trim() : '';
+    if (!prompt) continue;
+
+    if (!Array.isArray(q.options)) continue;
+    const options = q.options
+      .map((opt) => (typeof opt === 'string' ? opt.trim() : ''))
+      .filter((opt) => opt.length > 0);
+
+    // Require at least 2 distinct non-empty options
+    const uniqueOptions = new Set(options.map((o) => o.toLowerCase()));
+    if (options.length < 2 || uniqueOptions.size < 2) continue;
+
+    const idx = Number(q.correctOptionIndex);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= options.length) continue;
+
+    const explanation =
+      typeof q.explanation === 'string' && q.explanation.trim()
+        ? q.explanation.trim()
+        : `Review the ${defaultTopic} study notes for this concept.`;
+
+    validated.push({
+      prompt,
+      options,
+      correctOptionIndex: idx,
+      explanation,
+      topic: typeof q.topic === 'string' && q.topic.trim() ? q.topic.trim() : defaultTopic,
+    });
+  }
+
+  return validated;
 }
 
 function normalizeQuizQuestions(questions, defaultTopic) {
@@ -574,14 +615,17 @@ export const getAiStatus = async (req, res) => {
     data: {
       configured: ai.configured,
       provider: ai.configured ? ai.provider : null,
+      model: ai.configured ? ai.model : null,
     },
   });
 };
 
+const VALID_DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced'];
+
 /**
  * POST /api/quizzes/ai-generate
- * Generates unsaved, unpublished draft MCQ suggestions using a configured AI provider.
- * Fails gracefully when no AI API key is configured on the backend.
+ * Generates an MCQ quiz via Google's official @google/genai SDK, validates all questions
+ * against the Quiz schema, and saves it strictly as a DRAFT (isPublished: false).
  */
 export const generateAiQuizDraft = async (req, res, next) => {
   try {
@@ -591,13 +635,50 @@ export const generateAiQuizDraft = async (req, res, next) => {
         success: false,
         code: 'AI_NOT_CONFIGURED',
         message:
-          'AI quiz generation is unavailable because no AI provider API key (GEMINI_API_KEY or OPENAI_API_KEY) is configured on the server.',
+          'AI quiz generation is unavailable because no AI provider API key (GEMINI_API_KEY) is configured on the server.',
       });
     }
 
-    const { topic = '', materialId = '', numQuestions = 3 } = req.body;
-    const count = Math.min(10, Math.max(1, Number(numQuestions) || 3));
+    const {
+      courseId,
+      topic = '',
+      difficulty = 'Intermediate',
+      numQuestions = 5,
+      materialId = '',
+      title = '',
+      passingScore = 60,
+    } = req.body;
+
+    if (!courseId || !mongoose.Types.ObjectId.isValid(courseId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid courseId is required to save a generated draft quiz.',
+      });
+    }
+
     const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const course = await Course.findOne({ _id: courseId, organizationId: orgId });
+    if (!course) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found in your organization.',
+      });
+    }
+
+    if (
+      req.user.role === 'instructor' &&
+      !isInstructorAssignedToCourse(course, req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You are not assigned to manage quizzes for this course.',
+      });
+    }
+
+    const count = Math.min(15, Math.max(1, Number(numQuestions) || 5));
+    const resolvedDifficulty = VALID_DIFFICULTIES.includes(difficulty)
+      ? difficulty
+      : 'Intermediate';
 
     let materialContext = '';
     let resolvedTopic = typeof topic === 'string' ? topic.trim() : '';
@@ -614,8 +695,8 @@ export const generateAiQuizDraft = async (req, res, next) => {
         });
       }
       if (req.user.role === 'instructor') {
-        const course = await Course.findOne({ _id: material.courseId, organizationId: orgId });
-        if (!course || !isInstructorAssignedToCourse(course, req.user.userId)) {
+        const matCourse = await Course.findOne({ _id: material.courseId, organizationId: orgId });
+        if (!matCourse || !isInstructorAssignedToCourse(matCourse, req.user.userId)) {
           return res.status(403).json({
             success: false,
             message: 'Access denied for this study material',
@@ -623,23 +704,26 @@ export const generateAiQuizDraft = async (req, res, next) => {
         }
       }
       resolvedTopic = resolvedTopic || material.topic;
-      materialContext = `Material Title: ${material.title}\nTopic: ${material.topic}\nNotes: ${material.content || '(No inline notes provided)'}`;
+      materialContext = `Reference Study Material:\nTitle: ${material.title}\nTopic: ${material.topic}\nNotes: ${material.content || '(No inline notes provided)'}`;
     }
 
-    if (!resolvedTopic && !materialContext) {
+    if (!resolvedTopic) {
       return res.status(400).json({
         success: false,
-        message: 'Provide a topic or select a study material to generate draft questions.',
+        message: 'Provide a topic (or select a study material) to generate a quiz.',
       });
     }
 
     const promptText = [
-      `Generate ${count} multiple-choice assessment questions for university/corporate learners.`,
-      `Topic: ${resolvedTopic || 'General'}`,
-      materialContext ? `Reference Study Material:\n${materialContext}` : '',
-      'Return ONLY a valid JSON array of objects, where each object has exact keys:',
-      '"prompt" (string), "options" (array of 4 strings), "correctOptionIndex" (integer 0-3), "explanation" (string).',
-      'Do not include markdown code fences or commentary outside the JSON array.',
+      `Create ${count} high-quality multiple-choice assessment questions for a course titled "${course.title}".`,
+      `Topic: ${resolvedTopic}`,
+      `Difficulty Level: ${resolvedDifficulty}`,
+      materialContext,
+      `Requirements:`,
+      `- Generate exactly ${count} questions.`,
+      `- Each question must have exactly 4 distinct answer options.`,
+      `- Exactly 1 option must be correct, indicated by 0-based "correctOptionIndex" (0, 1, 2, or 3).`,
+      `- Include a concise educational "explanation" explaining why the correct option is right.`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -647,25 +731,86 @@ export const generateAiQuizDraft = async (req, res, next) => {
     let rawResponseText = '';
 
     if (ai.provider === 'gemini') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        ai.model
-      )}:generateContent?key=${encodeURIComponent(ai.apiKey)}`;
-      const apiRes = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: { responseMimeType: 'application/json' },
-        }),
-      });
-      if (!apiRes.ok) {
+      const candidateModels = Array.from(
+        new Set([ai.model, 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'])
+      );
+      const genaiClient = new GoogleGenAI({ apiKey: ai.apiKey });
+      let lastSdkErr = null;
+
+      for (const modelName of candidateModels) {
+        try {
+          const response = await genaiClient.models.generateContent({
+            model: modelName,
+            contents: promptText,
+            config: {
+              temperature: 0.4,
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    prompt: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctOptionIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['prompt', 'options', 'correctOptionIndex', 'explanation'],
+                },
+              },
+            },
+          });
+          rawResponseText = response?.text || '';
+          lastSdkErr = null;
+          break;
+        } catch (sdkErr) {
+          lastSdkErr = sdkErr;
+          const statusCode = Number(sdkErr?.status || sdkErr?.code || 0);
+          // Retry fallback model only on temporary high-demand (503) or unavailable model (404)
+          if (statusCode === 503 || statusCode === 404) {
+            continue;
+          }
+          break;
+        }
+      }
+
+      if (lastSdkErr) {
+        const msg = String(lastSdkErr?.message || '');
+        const statusCode = Number(lastSdkErr?.status || lastSdkErr?.code || 0);
+        const lower = msg.toLowerCase();
+
+        if (statusCode === 429 || lower.includes('quota') || lower.includes('resource_exhausted') || lower.includes('rate limit')) {
+          return res.status(429).json({
+            success: false,
+            code: 'AI_QUOTA_EXCEEDED',
+            message: 'Gemini API quota or rate limit exceeded. Please wait a moment and try again.',
+          });
+        }
+
+        if (
+          statusCode === 401 ||
+          statusCode === 403 ||
+          lower.includes('api_key_invalid') ||
+          lower.includes('api key not valid') ||
+          lower.includes('permission_denied')
+        ) {
+          return res.status(502).json({
+            success: false,
+            code: 'AI_AUTH_ERROR',
+            message: 'Gemini API authentication failed. Please verify GEMINI_API_KEY on the server.',
+          });
+        }
+
+        console.error('[quiz/ai-generate] Gemini SDK error (status:', statusCode || 'unknown', ')');
         return res.status(502).json({
           success: false,
-          message: 'AI provider returned an error while generating draft questions.',
+          code: 'AI_UPSTREAM_ERROR',
+          message: 'Gemini AI service failed to generate questions. Please try again shortly.',
         });
       }
-      const data = await apiRes.json();
-      rawResponseText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     } else if (ai.provider === 'openai') {
       const apiRes = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -680,7 +825,7 @@ export const generateAiQuizDraft = async (req, res, next) => {
         }),
       });
       if (!apiRes.ok) {
-        return res.status(502).json({
+        return res.status(apiRes.status === 429 ? 429 : 502).json({
           success: false,
           message: 'AI provider returned an error while generating draft questions.',
         });
@@ -701,31 +846,44 @@ export const generateAiQuizDraft = async (req, res, next) => {
     } catch {
       return res.status(502).json({
         success: false,
-        message: 'Could not parse structured MCQ JSON from AI provider response.',
+        code: 'AI_INVALID_JSON',
+        message: 'AI provider returned malformed JSON. Please try generating again.',
       });
     }
 
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    const validQuestions = validateGeneratedQuestions(parsed, resolvedTopic);
+    if (validQuestions.length === 0) {
       return res.status(502).json({
         success: false,
-        message: 'AI provider did not return valid draft questions.',
+        code: 'AI_VALIDATION_FAILED',
+        message: 'Generated questions failed server validation (missing options or valid answer index).',
       });
     }
 
-    // Sanitize and return unsaved drafts ONLY — never persisted or auto-published
-    const draftQuestions = normalizeQuizQuestions(parsed, resolvedTopic || 'General').filter(
-      (q) => q.prompt && q.options.length >= 2
-    );
+    const resolvedTitle =
+      typeof title === 'string' && title.trim()
+        ? title.trim()
+        : `${resolvedTopic} (${resolvedDifficulty} AI Draft)`;
 
-    return res.status(200).json({
+    // Always save generated quizzes as DRAFTS (isPublished: false)
+    const savedDraft = await Quiz.create({
+      title: resolvedTitle,
+      description: `AI-generated ${resolvedDifficulty} quiz on ${resolvedTopic}. Review and edit before publishing.`,
+      courseId: String(course._id),
+      courseTitle: course.title,
+      topic: resolvedTopic,
+      passingScore: Math.min(100, Math.max(0, Number(passingScore) || 60)),
+      questions: validQuestions,
+      createdBy: req.user.name,
+      createdById: new mongoose.Types.ObjectId(req.user.userId),
+      isPublished: false,
+      organizationId: orgId,
+    });
+
+    return res.status(201).json({
       success: true,
-      message: 'Draft questions generated for review. Review and edit before publishing.',
-      data: {
-        draft: true,
-        published: false,
-        topic: resolvedTopic,
-        questions: draftQuestions,
-      },
+      message: `Generated ${validQuestions.length} questions and saved as a Draft quiz. Review and edit before publishing.`,
+      data: savedDraft,
     });
   } catch (error) {
     next(error);

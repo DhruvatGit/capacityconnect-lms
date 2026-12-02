@@ -10,6 +10,9 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  Edit2,
+  Save,
+  X,
 } from 'lucide-react';
 import {
   getQuizzes,
@@ -38,6 +41,9 @@ export default function InstructorQuizzesPage({ courses = [] }) {
   const [successMsg, setSuccessMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Editing existing (draft or published) quiz state
+  const [editingQuizId, setEditingQuizId] = useState(null);
+
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [courseId, setCourseId] = useState('');
@@ -47,9 +53,15 @@ export default function InstructorQuizzesPage({ courses = [] }) {
   const [questions, setQuestions] = useState([emptyQuestion()]);
 
   // AI Draft Assistant state
-  const [aiStatus, setAiStatus] = useState({ configured: false, provider: null, loaded: false });
+  const [aiStatus, setAiStatus] = useState({
+    configured: false,
+    provider: null,
+    model: null,
+    loaded: false,
+  });
   const [aiMaterialId, setAiMaterialId] = useState('');
-  const [aiCount, setAiCount] = useState(3);
+  const [aiDifficulty, setAiDifficulty] = useState('Intermediate');
+  const [aiCount, setAiCount] = useState(5);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiNotice, setAiNotice] = useState('');
 
@@ -66,12 +78,13 @@ export default function InstructorQuizzesPage({ courses = [] }) {
           setAiStatus({
             configured: Boolean(res.data?.configured),
             provider: res.data?.provider || null,
+            model: res.data?.model || null,
             loaded: true,
           });
         }
       })
       .catch(() => {
-        setAiStatus({ configured: false, provider: null, loaded: true });
+        setAiStatus({ configured: false, provider: null, model: null, loaded: true });
       });
   }, []);
 
@@ -94,6 +107,45 @@ export default function InstructorQuizzesPage({ courses = [] }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const resetForm = () => {
+    setEditingQuizId(null);
+    setTitle('');
+    setDescription('');
+    setTopic('');
+    setPassingScore(60);
+    setIsPublished(true);
+    setAiNotice('');
+    setQuestions([emptyQuestion()]);
+  };
+
+  const loadQuizIntoEditor = (quiz) => {
+    setError('');
+    setSuccessMsg('');
+    setEditingQuizId(quiz._id);
+    setTitle(quiz.title || '');
+    setDescription(quiz.description || '');
+    if (quiz.courseId) setCourseId(String(quiz.courseId));
+    setTopic(quiz.topic || '');
+    setPassingScore(quiz.passingScore ?? 60);
+    setIsPublished(quiz.isPublished !== false);
+    setQuestions(
+      Array.isArray(quiz.questions) && quiz.questions.length > 0
+        ? quiz.questions.map((q) => ({
+            prompt: q.prompt || '',
+            options: [
+              q.options?.[0] || '',
+              q.options?.[1] || '',
+              q.options?.[2] || '',
+              q.options?.[3] || '',
+            ],
+            correctOptionIndex: Number(q.correctOptionIndex) || 0,
+            explanation: q.explanation || '',
+          }))
+        : [emptyQuestion()]
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleQuestionChange = (qIdx, field, value) => {
@@ -124,62 +176,52 @@ export default function InstructorQuizzesPage({ courses = [] }) {
 
   const handleGenerateAiDraft = async () => {
     setError('');
+    setSuccessMsg('');
     setAiNotice('');
-    if (!topic.trim() && !aiMaterialId) {
-      setError('Enter a Topic Tag or choose a Study Material before generating AI draft questions.');
+
+    if (!courseId) {
+      setError('Please select a Course before generating an AI draft quiz.');
       return;
     }
+    if (!topic.trim() && !aiMaterialId) {
+      setError('Enter a Topic Tag or select a Study Material before generating an AI draft quiz.');
+      return;
+    }
+
     try {
       setAiLoading(true);
       const res = await generateAiQuizDraft({
+        courseId,
         topic: topic.trim(),
-        materialId: aiMaterialId || undefined,
+        difficulty: aiDifficulty,
         numQuestions: aiCount,
+        materialId: aiMaterialId || undefined,
+        title: title.trim() || undefined,
+        passingScore: Number(passingScore) || 60,
       });
-      if (res?.success && Array.isArray(res.data?.questions) && res.data.questions.length > 0) {
-        const mapped = res.data.questions.map((q) => ({
-          prompt: q.prompt || '',
-          options: [
-            q.options?.[0] || '',
-            q.options?.[1] || '',
-            q.options?.[2] || '',
-            q.options?.[3] || '',
-          ],
-          correctOptionIndex: Number(q.correctOptionIndex) || 0,
-          explanation: q.explanation || '',
-        }));
-        setQuestions(mapped);
-        if (!topic.trim() && res.data.topic) {
-          setTopic(res.data.topic);
-        }
-        setIsPublished(false); // Never auto-publish AI drafts; start as draft for instructor review
+
+      if (res?.success && res.data) {
+        const savedDraft = res.data;
+        setQuizzes((prev) => [savedDraft, ...prev]);
+        loadQuizIntoEditor(savedDraft);
         setAiNotice(
-          `Loaded ${mapped.length} AI-generated draft question(s). Review, edit, and verify correct answers before publishing.`
+          `Saved "${savedDraft.title}" as a Draft (${(savedDraft.questions || []).length} questions). Review and edit any questions below, then save changes or publish when ready.`
         );
       } else {
-        setError(res?.message || 'Unable to generate AI draft questions.');
+        setError(res?.message || 'Unable to generate AI draft quiz.');
       }
     } catch (err) {
       setError(
         err.response?.data?.message ||
           err.message ||
-          'AI quiz generation is currently unavailable.'
+          'AI quiz generation failed. You can still author questions manually below.'
       );
     } finally {
       setAiLoading(false);
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSuccessMsg('');
-
-    if (!title.trim() || !topic.trim() || !courseId) {
-      setError('Quiz title, course, and topic tag are required.');
-      return;
-    }
-
+  const buildValidatedQuestions = () => {
     const validQuestions = questions.map((q) => {
       const keptEntries = q.options
         .map((opt, idx) => ({ text: opt.trim(), wasCorrect: idx === Number(q.correctOptionIndex) }))
@@ -198,44 +240,84 @@ export default function InstructorQuizzesPage({ courses = [] }) {
     for (let i = 0; i < validQuestions.length; i++) {
       if (!validQuestions[i].prompt.trim() || validQuestions[i].options.length < 2) {
         setError(`Question ${i + 1} needs a prompt and at least 2 non-empty options.`);
-        return;
+        return null;
       }
     }
 
+    return validQuestions;
+  };
+
+  const saveQuizSubmission = async (publishOverride = null) => {
+    setError('');
+    setSuccessMsg('');
+
+    if (!title.trim() || !topic.trim() || !courseId) {
+      setError('Quiz title, course, and topic tag are required.');
+      return;
+    }
+
+    const validQuestions = buildValidatedQuestions();
+    if (!validQuestions) return;
+
+    const targetPublishState = publishOverride !== null ? publishOverride : isPublished;
     const selectedCourse = courses.find((c) => String(c._id) === String(courseId));
 
     try {
       setSubmitting(true);
-      const res = await createQuiz({
-        title: title.trim(),
-        description: description.trim(),
-        courseId,
-        courseTitle: selectedCourse ? selectedCourse.title : 'Course Curriculum',
-        topic: topic.trim(),
-        passingScore: Number(passingScore) || 60,
-        isPublished,
-        questions: validQuestions,
-      });
 
-      if (res?.success) {
-        setSuccessMsg(
-          isPublished
-            ? `Quiz "${res.data.title}" published to enrolled learners!`
-            : `Quiz "${res.data.title}" saved as a draft.`
-        );
-        setTitle('');
-        setDescription('');
-        setTopic('');
-        setAiNotice('');
-        setQuestions([emptyQuestion()]);
-        await fetchQuizzes();
-        setTimeout(() => setSuccessMsg(''), 5000);
+      if (editingQuizId) {
+        const res = await updateQuiz(editingQuizId, {
+          title: title.trim(),
+          description: description.trim(),
+          topic: topic.trim(),
+          passingScore: Number(passingScore) || 60,
+          isPublished: targetPublishState,
+          questions: validQuestions,
+        });
+
+        if (res?.success) {
+          setSuccessMsg(
+            targetPublishState
+              ? `Quiz "${res.data.title}" updated and published to learners!`
+              : `Draft quiz "${res.data.title}" updated.`
+          );
+          resetForm();
+          await fetchQuizzes();
+          setTimeout(() => setSuccessMsg(''), 5000);
+        }
+      } else {
+        const res = await createQuiz({
+          title: title.trim(),
+          description: description.trim(),
+          courseId,
+          courseTitle: selectedCourse ? selectedCourse.title : 'Course Curriculum',
+          topic: topic.trim(),
+          passingScore: Number(passingScore) || 60,
+          isPublished: targetPublishState,
+          questions: validQuestions,
+        });
+
+        if (res?.success) {
+          setSuccessMsg(
+            targetPublishState
+              ? `Quiz "${res.data.title}" published to enrolled learners!`
+              : `Quiz "${res.data.title}" saved as a draft.`
+          );
+          resetForm();
+          await fetchQuizzes();
+          setTimeout(() => setSuccessMsg(''), 5000);
+        }
       }
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Failed to create quiz');
+      setError(err.response?.data?.message || err.message || 'Failed to save quiz');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await saveQuizSubmission(null);
   };
 
   const handleTogglePublish = async (quiz) => {
@@ -245,6 +327,15 @@ export default function InstructorQuizzesPage({ courses = [] }) {
         setQuizzes((prev) =>
           prev.map((q) => (String(q._id) === String(quiz._id) ? res.data : q))
         );
+        if (editingQuizId === quiz._id) {
+          setIsPublished(res.data.isPublished !== false);
+        }
+        setSuccessMsg(
+          res.data.isPublished
+            ? `Quiz "${res.data.title}" is now published to enrolled learners.`
+            : `Quiz "${res.data.title}" moved back to Drafts.`
+        );
+        setTimeout(() => setSuccessMsg(''), 4000);
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to update publish status');
@@ -256,6 +347,7 @@ export default function InstructorQuizzesPage({ courses = [] }) {
       const res = await deleteQuiz(id);
       if (res?.success) {
         setQuizzes((prev) => prev.filter((q) => String(q._id) !== String(id)));
+        if (editingQuizId === id) resetForm();
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to delete quiz');
@@ -266,10 +358,10 @@ export default function InstructorQuizzesPage({ courses = [] }) {
     <div className="space-y-6 animate-fadeIn max-w-6xl mx-auto pb-12">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-          Quiz Builder &amp; AI Draft Assistant
+          Quiz Builder &amp; Gemini AI Draft Assistant
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Create topic-tagged MCQ assessments with backend grading. Correct answers and explanations are never exposed to learners prior to submission.
+          Create topic-tagged MCQ assessments manually or generate editable draft quizzes with Gemini AI. Drafts are never automatically published until you review and publish them.
         </p>
       </div>
 
@@ -283,14 +375,33 @@ export default function InstructorQuizzesPage({ courses = [] }) {
       {error && <ErrorBanner message={error} onRetry={fetchQuizzes} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Quiz Authoring Form */}
+        {/* Quiz Authoring / Editing Form */}
         <form
           onSubmit={handleSubmit}
           className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5 text-xs"
         >
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <Plus className="w-4 h-4 text-emerald-600" />
-            <h2 className="text-sm font-bold text-slate-900">Create Assessment</h2>
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              {editingQuizId ? (
+                <Edit2 className="w-4 h-4 text-indigo-600" />
+              ) : (
+                <Plus className="w-4 h-4 text-emerald-600" />
+              )}
+              <h2 className="text-sm font-bold text-slate-900">
+                {editingQuizId ? 'Review & Edit Quiz' : 'Create Assessment'}
+              </h2>
+            </div>
+
+            {editingQuizId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel Edit</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -299,7 +410,8 @@ export default function InstructorQuizzesPage({ courses = [] }) {
               <select
                 value={courseId}
                 onChange={(e) => setCourseId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                disabled={Boolean(editingQuizId)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 disabled:opacity-60"
                 required
               >
                 {courses.length === 0 && <option value="">No assigned courses</option>}
@@ -324,71 +436,90 @@ export default function InstructorQuizzesPage({ courses = [] }) {
             </div>
           </div>
 
-          {/* AI Quiz Draft Assistant */}
-          <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-indigo-600" />
-                AI-Assisted Draft Generator
-              </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700">
-                {aiStatus.configured ? `Ready (${aiStatus.provider})` : 'Unavailable'}
-              </span>
-            </div>
-
-            {!aiStatus.configured ? (
-              <div className="flex items-start gap-2 text-[11px] text-slate-600">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>
-                  AI question suggestions are unavailable because no AI API key (<code>GEMINI_API_KEY</code> or <code>OPENAI_API_KEY</code>) is configured on the server. Manual authoring below remains fully functional.
+          {/* Gemini AI Draft Quiz Generator (shown when creating or regenerating) */}
+          {!editingQuizId && (
+            <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-indigo-600" />
+                  Gemini AI Quiz Generator (Saves as Draft)
+                </span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700">
+                  {aiStatus.configured
+                    ? `Ready (${aiStatus.provider}${aiStatus.model ? ` · ${aiStatus.model}` : ''})`
+                    : aiStatus.loaded
+                    ? 'Unavailable'
+                    : 'Checking...'}
                 </span>
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                <p className="text-[11px] text-indigo-800">
-                  Generate editable draft MCQs from your topic tag or an uploaded study material. Drafts are never auto-published.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <select
-                    value={aiMaterialId}
-                    onChange={(e) => setAiMaterialId(e.target.value)}
-                    className="sm:col-span-2 px-2.5 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs"
-                  >
-                    <option value="">Use Topic Tag Only</option>
-                    {materials.map((m) => (
-                      <option key={m._id} value={m._id}>
-                        Material: {m.title} ({m.topic})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={aiCount}
-                    onChange={(e) => setAiCount(Number(e.target.value))}
-                    className="px-2.5 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs font-mono"
-                  >
-                    <option value={2}>2 Draft Qs</option>
-                    <option value={3}>3 Draft Qs</option>
-                    <option value={5}>5 Draft Qs</option>
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleGenerateAiDraft}
-                  disabled={aiLoading}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg disabled:opacity-50"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{aiLoading ? 'Generating Draft...' : 'Generate Draft Questions'}</span>
-                </button>
-              </div>
-            )}
 
-            {aiNotice && (
-              <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
-                {aiNotice}
-              </p>
-            )}
-          </div>
+              {!aiStatus.configured ? (
+                <div className="flex items-start gap-2 text-[11px] text-slate-600">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    AI quiz generation is unavailable because no AI API key (<code>GEMINI_API_KEY</code>) is configured on the server. Manual authoring below remains fully functional.
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-[11px] text-indigo-800">
+                    Generate an MCQ quiz from your Course &amp; Topic Tag (or reference study material). It is saved automatically as an unpublished <strong>Draft</strong> for your review.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={aiDifficulty}
+                      onChange={(e) => setAiDifficulty(e.target.value)}
+                      className="px-2.5 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs"
+                      aria-label="Difficulty"
+                    >
+                      <option value="Beginner">Beginner</option>
+                      <option value="Intermediate">Intermediate</option>
+                      <option value="Advanced">Advanced</option>
+                    </select>
+                    <select
+                      value={aiCount}
+                      onChange={(e) => setAiCount(Number(e.target.value))}
+                      className="px-2.5 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs font-mono"
+                      aria-label="Number of questions"
+                    >
+                      <option value={3}>3 Questions</option>
+                      <option value={5}>5 Questions</option>
+                      <option value={8}>8 Questions</option>
+                      <option value={10}>10 Questions</option>
+                    </select>
+                    <select
+                      value={aiMaterialId}
+                      onChange={(e) => setAiMaterialId(e.target.value)}
+                      className="px-2.5 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs"
+                      aria-label="Reference study material"
+                    >
+                      <option value="">Topic Only (Optional Material)</option>
+                      {materials.map((m) => (
+                        <option key={m._id} value={m._id}>
+                          {m.title} ({m.topic})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateAiDraft}
+                    disabled={aiLoading || courses.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{aiLoading ? 'Generating Draft Quiz...' : 'Generate Draft Quiz with Gemini'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {aiNotice && (
+            <div className="text-[11px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg p-3">
+              {aiNotice}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
@@ -512,22 +643,46 @@ export default function InstructorQuizzesPage({ courses = [] }) {
                 Publish Quiz to Enrolled Learners
               </span>
               <span className="text-[11px] text-slate-500">
-                Uncheck to save as a draft while reviewing questions.
+                Uncheck to keep this quiz as an unpublished draft.
               </span>
             </div>
           </label>
 
-          <button
-            type="submit"
-            disabled={submitting || courses.length === 0}
-            className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50"
-          >
-            {submitting
-              ? 'Saving...'
-              : isPublished
-              ? 'Publish Quiz to Learners'
-              : 'Save Quiz as Draft'}
-          </button>
+          {editingQuizId ? (
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{submitting ? 'Saving...' : 'Save Changes'}</span>
+              </button>
+              {!isPublished && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => saveQuizSubmission(true)}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Save &amp; Publish Quiz</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting || courses.length === 0}
+              className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50"
+            >
+              {submitting
+                ? 'Saving...'
+                : isPublished
+                ? 'Publish Quiz to Learners'
+                : 'Save Quiz as Draft'}
+            </button>
+          )}
         </form>
 
         {/* Quizzes List */}
@@ -551,7 +706,9 @@ export default function InstructorQuizzesPage({ courses = [] }) {
               {quizzes.map((quiz) => (
                 <div
                   key={quiz._id}
-                  className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2"
+                  className={`bg-white rounded-xl border p-4 shadow-sm space-y-2 transition-colors ${
+                    editingQuizId === quiz._id ? 'border-indigo-400 ring-2 ring-indigo-500/15' : 'border-slate-200'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -572,7 +729,16 @@ export default function InstructorQuizzesPage({ courses = [] }) {
                       <h3 className="text-sm font-bold text-slate-900">{quiz.title}</h3>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => loadQuizIntoEditor(quiz)}
+                        className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg"
+                        title="Review / Edit quiz questions"
+                        aria-label={`Edit quiz: ${quiz.title}`}
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleTogglePublish(quiz)}
