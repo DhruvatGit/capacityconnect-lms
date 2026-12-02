@@ -136,6 +136,11 @@ export default function InstructorAnalyticsPage() {
           )}
         </div>
 
+        {topicsBreakdown.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No quiz attempts recorded for your courses yet. Topic accuracy appears once enrolled learners submit quizzes.
+          </p>
+        ) : (
         <div className="space-y-4">
           {[...topicsBreakdown]
             .sort((a, b) => a.accuracyPercentage - b.accuracyPercentage)
@@ -143,7 +148,7 @@ export default function InstructorAnalyticsPage() {
               const isWeak = t.accuracyPercentage < 60;
               const isMid = t.accuracyPercentage >= 60 && t.accuracyPercentage < 80;
               return (
-                <div key={t._id || t.topic} className="space-y-1.5">
+                <div key={t._id || `${t.courseId}-${t.topic}`} className="space-y-1.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-1">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-slate-900">{t.topic}</span>
@@ -174,6 +179,7 @@ export default function InstructorAnalyticsPage() {
               );
             })}
         </div>
+        )}
       </div>
 
       {/* Individual Learner Progress Table */}

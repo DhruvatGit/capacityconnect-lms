@@ -292,13 +292,30 @@ export const demoCourses = [
  * Seeds demo courses into MongoDB safely without creating duplicates.
  * Matches existing courses by title.
  */
-export const seedCourses = async () => {
+export const seedCourses = async (organizationId = null) => {
   try {
+    let targetOrgId = organizationId;
+    if (!targetOrgId) {
+      const mongoose = (await import('mongoose')).default;
+      const Organization = (await import('../models/Organization.js')).default;
+      const firstOrg = await Organization.findOne().sort({ createdAt: 1 }).lean();
+      if (!firstOrg?._id) {
+        return { success: false, error: 'No organization exists yet to associate seeded courses.' };
+      }
+      targetOrgId = firstOrg._id;
+    }
+
     let createdCount = 0;
     for (const courseData of demoCourses) {
-      const exists = await Course.findOne({ title: courseData.title });
+      const exists = await Course.findOne({
+        organizationId: targetOrgId,
+        title: courseData.title,
+      });
       if (!exists) {
-        await Course.create(courseData);
+        await Course.create({
+          ...courseData,
+          organizationId: targetOrgId,
+        });
         createdCount++;
       }
     }

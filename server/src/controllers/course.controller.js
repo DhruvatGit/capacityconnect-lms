@@ -1,74 +1,41 @@
 import mongoose from 'mongoose';
 import Course from '../models/Course.js';
-import { seedCourses, demoCourses } from '../seeds/seedCourses.js';
+import User from '../models/User.js';
+import Enrollment from '../models/Enrollment.js';
+import { computeCourseLessonStats } from './enrollment.controller.js';
+import { seedCourses } from '../seeds/seedCourses.js';
 
-// In-memory fallback store used ONLY when MongoDB is disconnected
-let inMemoryCourses = demoCourses.map((c, idx) => ({
-  _id: `demo-course-${idx + 1}`,
-  ...c,
-  createdAt: new Date(Date.now() - 86400000 * (4 - idx)).toISOString(),
-}));
-
-const DEMO_COURSE_ID_REGEX = /^demo-course-(\d+)$/;
-
-/**
- * Finds an in-memory course matching across _id and id.
- */
-export const findInMemoryCourseById = (courseId) => {
-  if (!courseId) return null;
-  const target = String(courseId);
-  return (
-    inMemoryCourses.find(
-      (c) => String(c._id) === target || (c.id !== undefined && String(c.id) === target)
-    ) || null
-  );
-};
+export function isInstructorAssignedToCourse(course, userId) {
+  if (!course || !userId) return false;
+  const uid = String(userId);
+  if (course.instructorId && String(course.instructorId) === uid) return true;
+  if (Array.isArray(course.assignedInstructors)) {
+    return course.assignedInstructors.some((id) => String(id) === uid);
+  }
+  return false;
+}
 
 /**
- * Resolves all known identifiers (id, _id, demo-course alias) and course metadata
- * for a given raw courseId across both MongoDB and in-memory fallback modes.
+ * Resolves course identifiers and loads the organization-scoped Course document.
  */
-export const resolveCourseIdentifiers = async (rawCourseId) => {
+export const resolveCourseIdentifiers = async (rawCourseId, organizationId = null) => {
   if (!rawCourseId) return { candidateIds: [], course: null };
 
   const target = String(rawCourseId);
   const candidateSet = new Set([target]);
-  const isDbConnected = mongoose.connection.readyState === 1;
-
-  if (!isDbConnected) {
-    const course = findInMemoryCourseById(target);
-    if (course) {
-      if (course._id) candidateSet.add(String(course._id));
-      if (course.id) candidateSet.add(String(course.id));
-    }
-    return { candidateIds: Array.from(candidateSet), course };
+  if (mongoose.connection.readyState !== 1) {
+    return { candidateIds: Array.from(candidateSet), course: null };
   }
 
   let course = null;
   if (mongoose.Types.ObjectId.isValid(target)) {
-    course = await Course.findById(target).lean();
+    const query = { _id: new mongoose.Types.ObjectId(target) };
+    if (organizationId && mongoose.Types.ObjectId.isValid(organizationId)) {
+      query.organizationId = new mongoose.Types.ObjectId(organizationId);
+    }
+    course = await Course.findOne(query).lean();
     if (course) {
       candidateSet.add(String(course._id));
-      const demoIdx = demoCourses.findIndex(
-        (dc) => dc.title.toLowerCase() === String(course.title || '').toLowerCase()
-      );
-      if (demoIdx !== -1) {
-        candidateSet.add(`demo-course-${demoIdx + 1}`);
-      }
-    }
-  } else {
-    const demoMatch = target.match(DEMO_COURSE_ID_REGEX);
-    if (demoMatch) {
-      const idx = Number(demoMatch[1]) - 1;
-      const template = demoCourses[idx];
-      if (template) {
-        course = await Course.findOne({ title: template.title }).lean();
-        if (course) {
-          candidateSet.add(String(course._id));
-        } else {
-          course = { _id: target, title: template.title };
-        }
-      }
     }
   }
 
@@ -77,36 +44,18 @@ export const resolveCourseIdentifiers = async (rawCourseId) => {
 
 /**
  * GET /api/courses
- * Returns courses stored in MongoDB.
- * 
- * DEMO NOTE:
- * In the final production architecture, this endpoint will enforce:
- * 1. Bearer JWT authentication (authMiddleware).
- * 2. Organization-level scoping ({ organizationId: req.user.organizationId }).
- * For this initial prototype demo, all active demonstration courses are returned.
+ * Strictly organization-scoped:
+ * - Admin: all courses in their organization (with enrollment count & assigned instructors)
+ * - Instructor: courses in their organization assigned to them
+ * - Learner: published courses in their organization in which they are enrolled (with live lesson progress)
  */
 export const getCourses = async (req, res, next) => {
   try {
     const { category, search } = req.query;
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const userObjId = new mongoose.Types.ObjectId(req.user.userId);
 
-    if (mongoose.connection.readyState !== 1) {
-      let list = inMemoryCourses.filter((c) => c.isPublished !== false);
-      if (category && category !== 'All') {
-        list = list.filter((c) => c.category === category);
-      }
-      if (search) {
-        const q = search.toLowerCase();
-        list = list.filter(
-          (c) =>
-            (c.title || '').toLowerCase().includes(q) ||
-            (c.description || '').toLowerCase().includes(q) ||
-            (c.instructor || '').toLowerCase().includes(q)
-        );
-      }
-      return res.status(200).json({ success: true, count: list.length, data: list });
-    }
-
-    const filter = { isPublished: true };
+    const filter = { organizationId: orgId };
 
     if (category && category !== 'All') {
       filter.category = category;
@@ -120,12 +69,80 @@ export const getCourses = async (req, res, next) => {
       ];
     }
 
-    const courses = await Course.find(filter).sort({ createdAt: -1 });
+    if (req.user.role === 'learner') {
+      const enrollments = await Enrollment.find({
+        organizationId: orgId,
+        learnerId: userObjId,
+      }).lean();
 
-    res.status(200).json({
+      const enrollmentMap = new Map(
+        enrollments.map((e) => [String(e.courseId), e])
+      );
+      const enrolledCourseIds = enrollments.map((e) => e.courseId);
+
+      filter._id = { $in: enrolledCourseIds };
+      filter.isPublished = true;
+
+      const courses = await Course.find(filter).sort({ createdAt: -1 }).lean();
+      const enriched = courses.map((course) => {
+        const enr = enrollmentMap.get(String(course._id));
+        const stats = computeCourseLessonStats(course, enr?.completedLessons || []);
+        return {
+          ...course,
+          progress: stats.progressPercentage,
+          completedLessonsCount: stats.completedCount,
+          totalLessonsCount: stats.totalLessons,
+          enrollmentStatus: enr?.status || 'enrolled',
+        };
+      });
+
+      return res.status(200).json({
+        success: true,
+        count: enriched.length,
+        data: enriched,
+      });
+    }
+
+    if (req.user.role === 'instructor') {
+      const assignmentCondition = {
+        $or: [{ instructorId: userObjId }, { assignedInstructors: userObjId }],
+      };
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, assignmentCondition];
+        delete filter.$or;
+      } else {
+        Object.assign(filter, assignmentCondition);
+      }
+    }
+
+    const courses = await Course.find(filter)
+      .populate('instructorId', 'name email role')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const courseIds = courses.map((c) => c._id);
+    const enrollments = await Enrollment.find({
+      organizationId: orgId,
+      courseId: { $in: courseIds },
+    })
+      .select('courseId learnerId')
+      .lean();
+
+    const countMap = new Map();
+    for (const enr of enrollments) {
+      const cid = String(enr.courseId);
+      countMap.set(cid, (countMap.get(cid) || 0) + 1);
+    }
+
+    const enriched = courses.map((c) => ({
+      ...c,
+      enrolledCount: countMap.get(String(c._id)) || 0,
+    }));
+
+    return res.status(200).json({
       success: true,
-      count: courses.length,
-      data: courses,
+      count: enriched.length,
+      data: enriched,
     });
   } catch (error) {
     next(error);
@@ -134,48 +151,83 @@ export const getCourses = async (req, res, next) => {
 
 /**
  * GET /api/courses/:id
- * Returns a specific course by ID, including its syllabus modules and lessons.
+ * Strictly organization-scoped & role/enrollment checked.
  */
 export const getCourseById = async (req, res, next) => {
   try {
     const { id } = req.params;
-
-    if (mongoose.connection.readyState !== 1) {
-      const course = findInMemoryCourseById(id);
-      if (!course) {
-        return res.status(404).json({ success: false, message: 'Course not found' });
-      }
-      return res.status(200).json({ success: true, data: course });
-    }
-
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      const demoMatch = String(id).match(DEMO_COURSE_ID_REGEX);
-      if (demoMatch) {
-        const idx = Number(demoMatch[1]) - 1;
-        const template = demoCourses[idx];
-        if (template) {
-          const demoCourseDoc = await Course.findOne({ title: template.title });
-          if (demoCourseDoc) {
-            return res.status(200).json({ success: true, data: demoCourseDoc });
-          }
-        }
-      }
       return res.status(404).json({
         success: false,
         message: 'Course not found (invalid ID format)',
       });
     }
 
-    const course = await Course.findById(id);
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const course = await Course.findOne({ _id: id, organizationId: orgId })
+      .populate('instructorId', 'name email role')
+      .lean();
 
     if (!course) {
       return res.status(404).json({
         success: false,
-        message: 'Course not found',
+        message: 'Course not found in your organization',
       });
     }
 
-    res.status(200).json({
+    if (req.user.role === 'instructor' && !isInstructorAssignedToCourse(course, req.user.userId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You are not assigned to manage this course.',
+      });
+    }
+
+    if (req.user.role === 'learner') {
+      if (!course.isPublished) {
+        return res.status(403).json({
+          success: false,
+          message: 'This course is not currently published.',
+        });
+      }
+
+      const enrollment = await Enrollment.findOne({
+        organizationId: orgId,
+        courseId: course._id,
+        learnerId: new mongoose.Types.ObjectId(req.user.userId),
+      }).lean();
+
+      if (!enrollment) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied. You are not enrolled in this course.',
+        });
+      }
+
+      const completedSet = new Set((enrollment.completedLessons || []).map(String));
+      const modulesWithProgress = (course.modules || []).map((mod) => ({
+        ...mod,
+        lessons: (mod.lessons || []).map((lesson) => ({
+          ...lesson,
+          isCompleted: completedSet.has(String(lesson._id)),
+        })),
+      }));
+
+      const stats = computeCourseLessonStats(course, enrollment.completedLessons || []);
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          ...course,
+          modules: modulesWithProgress,
+          progress: stats.progressPercentage,
+          completedLessonsCount: stats.completedCount,
+          totalLessonsCount: stats.totalLessons,
+          completedLessons: enrollment.completedLessons || [],
+        },
+      });
+    }
+
+    return res.status(200).json({
       success: true,
       data: course,
     });
@@ -186,11 +238,7 @@ export const getCourseById = async (req, res, next) => {
 
 /**
  * POST /api/courses
- * Validates and creates a new course in MongoDB.
- * 
- * DEMO NOTE:
- * Organization scoping and Instructor ownership checks are planned for Milestone 2.
- * Currently uses demo defaults for fast, functional prototyping.
+ * Creates a course strictly inside req.user.organizationId.
  */
 export const createCourse = async (req, res, next) => {
   try {
@@ -198,78 +246,96 @@ export const createCourse = async (req, res, next) => {
       title,
       description,
       category = 'Engineering',
-      instructor = 'Lead Instructor',
+      instructor,
+      instructorId,
       level = 'Beginner',
       duration = '4 weeks',
       thumbnailUrl,
+      isPublished = true,
       modules = [],
     } = req.body;
 
-    if (!title || !title.trim()) {
+    if (typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Course title is required',
       });
     }
 
-    if (!description || !description.trim()) {
+    if (typeof description !== 'string' || !description.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Course description is required',
       });
     }
 
-    // Default syllabus if none provided
-    const initialModules = modules.length > 0 ? modules : [
-      {
-        title: 'Module 1: Introduction and Core Concepts',
-        order: 1,
-        lessons: [
-          { title: 'Welcome & Overview', duration: '10 mins', topic: 'Orientation', isCompleted: false },
-          { title: 'Foundational Principles', duration: '20 mins', topic: 'Core Concepts', isCompleted: false },
-        ],
-      },
-    ];
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    let resolvedInstructorId = null;
+    let resolvedInstructorName = (instructor && instructor.trim()) || req.user.name;
+    let assignedInstructors = [];
 
-    if (mongoose.connection.readyState !== 1) {
-      const newCourse = {
-        _id: `demo-course-${Date.now()}`,
-        title: title.trim(),
-        description: description.trim(),
-        category: category.trim(),
-        instructor: instructor.trim(),
-        level,
-        duration,
-        thumbnailUrl: thumbnailUrl || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
-        modules: initialModules,
-        organizationId: 'org-demo-default',
-        progress: 0,
-        isPublished: true,
-        createdAt: new Date().toISOString(),
-      };
-      inMemoryCourses.unshift(newCourse);
-      return res.status(201).json({
-        success: true,
-        message: 'Course created successfully',
-        data: newCourse,
+    if (req.user.role === 'instructor') {
+      resolvedInstructorId = new mongoose.Types.ObjectId(req.user.userId);
+      resolvedInstructorName = req.user.name;
+      assignedInstructors = [resolvedInstructorId];
+    } else if (req.user.role === 'admin' && instructorId) {
+      if (!mongoose.Types.ObjectId.isValid(instructorId)) {
+        return res.status(400).json({ success: false, message: 'Invalid instructorId' });
+      }
+      const targetUser = await User.findOne({
+        _id: instructorId,
+        organizationId: orgId,
+        role: { $in: ['instructor', 'admin'] },
+        isActive: { $ne: false },
       });
+      if (!targetUser) {
+        return res.status(404).json({
+          success: false,
+          message: 'Assigned instructor not found or inactive in your organization',
+        });
+      }
+      resolvedInstructorId = targetUser._id;
+      resolvedInstructorName = targetUser.name;
+      assignedInstructors = [targetUser._id];
     }
+
+    const initialModules =
+      Array.isArray(modules) && modules.length > 0
+        ? modules
+        : [
+            {
+              title: 'Module 1: Introduction and Core Concepts',
+              order: 1,
+              lessons: [
+                {
+                  title: 'Welcome & Overview',
+                  duration: '10 mins',
+                  topic: 'Orientation',
+                  isCompleted: false,
+                },
+              ],
+            },
+          ];
 
     const newCourse = await Course.create({
       title: title.trim(),
       description: description.trim(),
-      category: category.trim(),
-      instructor: instructor.trim(),
+      category: String(category).trim() || 'Engineering',
+      instructor: resolvedInstructorName,
+      instructorId: resolvedInstructorId || undefined,
+      assignedInstructors,
       level,
       duration,
-      thumbnailUrl: thumbnailUrl || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
+      thumbnailUrl:
+        thumbnailUrl ||
+        'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
       modules: initialModules,
-      organizationId: 'org-demo-default',
+      organizationId: orgId,
       progress: 0,
-      isPublished: true,
+      isPublished: Boolean(isPublished),
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Course created successfully',
       data: newCourse,
@@ -281,36 +347,35 @@ export const createCourse = async (req, res, next) => {
 
 /**
  * PUT /api/courses/:id
- * Updates permitted fields of a course in MongoDB.
- *
- * SECURITY NOTE:
- * This endpoint is currently unauthenticated (prototype stage).
- * In the production architecture it will require:
- *   1. Bearer JWT authentication (authMiddleware).
- *   2. Role check: admin or the course's owning instructor only.
- *   3. Organization-level scoping to prevent cross-org modifications.
+ * Updates a course strictly scoped to req.user.organizationId and instructor assignment.
  */
 export const updateCourse = async (req, res, next) => {
   try {
     const { id } = req.params;
-
-    if (mongoose.connection.readyState !== 1) {
-      const idx = inMemoryCourses.findIndex((c) => String(c._id) === String(id));
-      if (idx === -1) {
-        return res.status(404).json({ success: false, message: 'Course not found' });
-      }
-      inMemoryCourses[idx] = { ...inMemoryCourses[idx], ...req.body };
-      return res.status(200).json({
-        success: true,
-        message: 'Course updated successfully',
-        data: inMemoryCourses[idx],
-      });
-    }
-
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({
         success: false,
         message: 'Course not found (invalid ID format)',
+      });
+    }
+
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const existingCourse = await Course.findOne({ _id: id, organizationId: orgId });
+
+    if (!existingCourse) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found in your organization',
+      });
+    }
+
+    if (
+      req.user.role === 'instructor' &&
+      !isInstructorAssignedToCourse(existingCourse, req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You are not assigned to manage this course.',
       });
     }
 
@@ -319,6 +384,7 @@ export const updateCourse = async (req, res, next) => {
       description,
       category,
       instructor,
+      instructorId,
       level,
       duration,
       thumbnailUrl,
@@ -328,7 +394,7 @@ export const updateCourse = async (req, res, next) => {
 
     const updateFields = {};
     if (title !== undefined) {
-      if (!title.trim()) {
+      if (typeof title !== 'string' || !title.trim()) {
         return res.status(400).json({
           success: false,
           message: 'Course title cannot be empty',
@@ -338,7 +404,7 @@ export const updateCourse = async (req, res, next) => {
     }
 
     if (description !== undefined) {
-      if (!description.trim()) {
+      if (typeof description !== 'string' || !description.trim()) {
         return res.status(400).json({
           success: false,
           message: 'Course description cannot be empty',
@@ -347,28 +413,47 @@ export const updateCourse = async (req, res, next) => {
       updateFields.description = description.trim();
     }
 
-    if (category !== undefined) updateFields.category = category.trim();
-    if (instructor !== undefined) updateFields.instructor = instructor.trim();
+    if (category !== undefined) updateFields.category = String(category).trim();
+    if (instructor !== undefined) updateFields.instructor = String(instructor).trim();
     if (level !== undefined) updateFields.level = level;
     if (duration !== undefined) updateFields.duration = duration;
     if (thumbnailUrl !== undefined) updateFields.thumbnailUrl = thumbnailUrl;
     if (isPublished !== undefined) updateFields.isPublished = Boolean(isPublished);
     if (modules !== undefined && Array.isArray(modules)) updateFields.modules = modules;
 
-    const updatedCourse = await Course.findByIdAndUpdate(
-      id,
+    if (req.user.role === 'admin' && instructorId !== undefined) {
+      if (!instructorId) {
+        updateFields.instructorId = null;
+        updateFields.assignedInstructors = [];
+      } else {
+        if (!mongoose.Types.ObjectId.isValid(instructorId)) {
+          return res.status(400).json({ success: false, message: 'Invalid instructorId' });
+        }
+        const targetInstructor = await User.findOne({
+          _id: instructorId,
+          organizationId: orgId,
+          role: { $in: ['instructor', 'admin'] },
+          isActive: { $ne: false },
+        });
+        if (!targetInstructor) {
+          return res.status(404).json({
+            success: false,
+            message: 'Assigned instructor not found in your organization',
+          });
+        }
+        updateFields.instructorId = targetInstructor._id;
+        updateFields.instructor = targetInstructor.name;
+        updateFields.assignedInstructors = [targetInstructor._id];
+      }
+    }
+
+    const updatedCourse = await Course.findOneAndUpdate(
+      { _id: id, organizationId: orgId },
       { $set: updateFields },
       { new: true, runValidators: true }
     );
 
-    if (!updatedCourse) {
-      return res.status(404).json({
-        success: false,
-        message: 'Course not found',
-      });
-    }
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Course updated successfully',
       data: updatedCourse,
@@ -379,33 +464,72 @@ export const updateCourse = async (req, res, next) => {
 };
 
 /**
+ * POST /api/courses/:id/assign-instructor
+ * Admin-only: Assigns an instructor within the same organization to a course.
+ */
+export const assignInstructor = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { instructorId } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+    if (!mongoose.Types.ObjectId.isValid(instructorId)) {
+      return res.status(400).json({ success: false, message: 'Valid instructorId is required' });
+    }
+
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+
+    const [course, instructorUser] = await Promise.all([
+      Course.findOne({ _id: id, organizationId: orgId }),
+      User.findOne({ _id: instructorId, organizationId: orgId }),
+    ]);
+
+    if (!course) {
+      return res.status(404).json({ success: false, message: 'Course not found in your organization' });
+    }
+
+    if (!instructorUser) {
+      return res.status(404).json({ success: false, message: 'Instructor not found in your organization' });
+    }
+
+    if (!['instructor', 'admin'].includes(instructorUser.role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only users with instructor or admin role can be assigned to teach a course',
+      });
+    }
+
+    if (instructorUser.isActive === false) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot assign a deactivated user to a course',
+      });
+    }
+
+    course.instructorId = instructorUser._id;
+    course.instructor = instructorUser.name;
+    course.assignedInstructors = [instructorUser._id];
+    await course.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Assigned ${instructorUser.name} to "${course.title}"`,
+      data: course,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * DELETE /api/courses/:id
- * Permanently removes a course document from MongoDB by its ObjectId.
- *
- * SECURITY NOTE:
- * This endpoint is currently unauthenticated (prototype stage).
- * In the production architecture it will require:
- *   1. Bearer JWT authentication (authMiddleware).
- *   2. Role check: admin or the course's owning instructor only.
- *   3. Organization-level scoping to prevent cross-org deletions.
+ * Deletes a course strictly scoped to organization and instructor assignment.
  */
 export const deleteCourse = async (req, res, next) => {
   try {
     const { id } = req.params;
-
-    if (mongoose.connection.readyState !== 1) {
-      const idx = inMemoryCourses.findIndex((c) => String(c._id) === String(id));
-      if (idx === -1) {
-        return res.status(404).json({ success: false, message: 'Course not found' });
-      }
-      const [removed] = inMemoryCourses.splice(idx, 1);
-      return res.status(200).json({
-        success: true,
-        message: `Course "${removed.title}" deleted successfully`,
-        data: { _id: removed._id, title: removed.title },
-      });
-    }
-
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({
         success: false,
@@ -413,19 +537,33 @@ export const deleteCourse = async (req, res, next) => {
       });
     }
 
-    const deleted = await Course.findByIdAndDelete(id);
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const existing = await Course.findOne({ _id: id, organizationId: orgId });
 
-    if (!deleted) {
+    if (!existing) {
       return res.status(404).json({
         success: false,
-        message: 'Course not found',
+        message: 'Course not found in your organization',
       });
     }
 
-    res.status(200).json({
+    if (
+      req.user.role === 'instructor' &&
+      !isInstructorAssignedToCourse(existing, req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You are not assigned to manage this course.',
+      });
+    }
+
+    await Course.deleteOne({ _id: id, organizationId: orgId });
+    await Enrollment.deleteMany({ courseId: id, organizationId: orgId });
+
+    return res.status(200).json({
       success: true,
-      message: `Course "${deleted.title}" deleted successfully`,
-      data: { _id: deleted._id, title: deleted.title },
+      message: `Course "${existing.title}" deleted successfully`,
+      data: { _id: existing._id, title: existing.title },
     });
   } catch (error) {
     next(error);
@@ -434,30 +572,17 @@ export const deleteCourse = async (req, res, next) => {
 
 /**
  * POST /api/courses/seed
- * Seed helper to populate initial courses without duplicates.
+ * Admin-only: Seeds demonstration courses inside the admin's organization.
  */
 export const triggerSeedCourses = async (req, res, next) => {
   try {
-    if (mongoose.connection.readyState !== 1) {
-      inMemoryCourses = demoCourses.map((c, idx) => ({
-        _id: `demo-course-${idx + 1}`,
-        ...c,
-        createdAt: new Date(Date.now() - 86400000 * (4 - idx)).toISOString(),
-      }));
-      return res.status(200).json({
-        success: true,
-        message: 'Demo courses refreshed',
-        count: inMemoryCourses.length,
-        data: inMemoryCourses,
-      });
-    }
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    await seedCourses(orgId);
+    const allCourses = await Course.find({ organizationId: orgId }).sort({ createdAt: -1 });
 
-    const result = await seedCourses();
-    const allCourses = await Course.find({ isPublished: true });
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: 'Database seed executed',
+      message: 'Organization courses synchronized',
       count: allCourses.length,
       data: allCourses,
     });
@@ -465,4 +590,3 @@ export const triggerSeedCourses = async (req, res, next) => {
     next(error);
   }
 };
-

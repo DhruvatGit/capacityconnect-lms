@@ -1,340 +1,202 @@
 import mongoose from 'mongoose';
 import Course from '../models/Course.js';
-import TopicProgress, { calculateTopicMetrics } from '../models/TopicProgress.js';
+import Enrollment from '../models/Enrollment.js';
+import User from '../models/User.js';
+import { QuizAttempt } from '../models/Quiz.js';
+import { computeCourseLessonStats } from './enrollment.controller.js';
 
-export const initialDemoTopics = [
-  {
-    _id: 'demo-topic-1',
-    topic: 'Client-Server Architecture & HTTP',
-    courseId: 'demo-course-1',
-    courseTitle: 'Full-Stack Web Architecture',
-    userId: 'demo-learner-1',
-    learnerName: 'Dhruv Prakash',
-    completedLessons: 3,
-    totalLessons: 3,
-    completionPercentage: 100,
-    questionsAttempted: 16,
-    questionsCorrect: 15,
-    accuracyPercentage: 94,
-    masteryScore: 96,
-    timeSpentMinutes: 65,
-    status: 'Mastered',
-    lastStudiedAt: new Date(Date.now() - 3600000 * 4),
-  },
-  {
-    _id: 'demo-topic-2',
-    topic: 'RESTful API Design & Express Routing',
-    courseId: 'demo-course-1',
-    courseTitle: 'Full-Stack Web Architecture',
-    userId: 'demo-learner-1',
-    learnerName: 'Dhruv Prakash',
-    completedLessons: 2,
-    totalLessons: 3,
-    completionPercentage: 67,
-    questionsAttempted: 25,
-    questionsCorrect: 22,
-    accuracyPercentage: 88,
-    masteryScore: 80,
-    timeSpentMinutes: 74,
-    status: 'Mastered',
-    lastStudiedAt: new Date(Date.now() - 3600000 * 8),
-  },
-  {
-    _id: 'demo-topic-3',
-    topic: 'NoSQL Schema Modeling & Indexes',
-    courseId: 'demo-course-1',
-    courseTitle: 'Full-Stack Web Architecture',
-    userId: 'demo-learner-1',
-    learnerName: 'Dhruv Prakash',
-    completedLessons: 1,
-    totalLessons: 2,
-    completionPercentage: 50,
-    questionsAttempted: 20,
-    questionsCorrect: 15,
-    accuracyPercentage: 75,
-    masteryScore: 65,
-    timeSpentMinutes: 63,
-    status: 'Strong',
-    lastStudiedAt: new Date(Date.now() - 3600000 * 24),
-  },
-  {
-    _id: 'demo-topic-4',
-    topic: 'Asymptotic Complexity & Trees',
-    courseId: 'demo-course-3',
-    courseTitle: 'Data Structures & Algorithmic Analysis',
-    userId: 'demo-learner-1',
-    learnerName: 'Dhruv Prakash',
-    completedLessons: 4,
-    totalLessons: 4,
-    completionPercentage: 100,
-    questionsAttempted: 13,
-    questionsCorrect: 8,
-    accuracyPercentage: 62,
-    masteryScore: 77,
-    timeSpentMinutes: 95,
-    status: 'On Track',
-    lastStudiedAt: new Date(Date.now() - 3600000 * 48),
-  },
-  {
-    _id: 'demo-topic-5',
-    topic: 'Distributed Consensus & CAP',
-    courseId: 'demo-course-2',
-    courseTitle: 'Distributed Systems & Cloud Infrastructure',
-    userId: 'demo-learner-1',
-    learnerName: 'Dhruv Prakash',
-    completedLessons: 1,
-    totalLessons: 2,
-    completionPercentage: 50,
-    questionsAttempted: 12,
-    questionsCorrect: 5,
-    accuracyPercentage: 42,
-    masteryScore: 45,
-    timeSpentMinutes: 56,
-    status: 'Needs Practice',
-    lastStudiedAt: new Date(Date.now() - 3600000 * 72),
-  },
-  {
-    _id: 'demo-topic-6',
-    topic: 'Container Isolation & Docker DevOps',
-    courseId: 'demo-course-2',
-    courseTitle: 'Distributed Systems & Cloud Infrastructure',
-    userId: 'demo-learner-1',
-    learnerName: 'Dhruv Prakash',
-    completedLessons: 0,
-    totalLessons: 2,
-    completionPercentage: 0,
-    questionsAttempted: 10,
-    questionsCorrect: 5,
-    accuracyPercentage: 50,
-    masteryScore: 30,
-    timeSpentMinutes: 46,
-    status: 'Needs Practice',
-    lastStudiedAt: new Date(Date.now() - 3600000 * 96),
-  },
-];
+/**
+ * Latest Attempt Rule:
+ * For repeated attempts on the same quiz by the same learner,
+ * retain ONLY the most recent attempt (by createdAt).
+ */
+export function selectLatestAttempts(attempts = []) {
+  const latestMap = new Map();
+  for (const att of attempts) {
+    const key = `${String(att.learnerId)}::${String(att.quizId)}`;
+    const existing = latestMap.get(key);
+    if (!existing || new Date(att.createdAt) > new Date(existing.createdAt)) {
+      latestMap.set(key, att);
+    }
+  }
+  return Array.from(latestMap.values());
+}
 
-// Additional cohort learners for Instructor Student Analytics view
-const demoCohortLearners = [
-  {
-    learnerId: 'demo-learner-2',
-    learnerName: 'Ananya Sharma',
-    enrolledCourses: 3,
-    avgCompletion: 84,
-    avgAccuracy: 89,
-    weakestTopic: 'Container Isolation & Docker DevOps',
-    weakestAccuracy: 68,
-    quizzesTaken: 6,
-    status: 'Excelling',
-  },
-  {
-    learnerId: 'demo-learner-3',
-    learnerName: 'Rohan Verma',
-    enrolledCourses: 2,
-    avgCompletion: 45,
-    avgAccuracy: 51,
-    weakestTopic: 'Distributed Consensus & CAP',
-    weakestAccuracy: 38,
-    quizzesTaken: 4,
-    status: 'Needs Support',
-  },
-  {
-    learnerId: 'demo-learner-4',
-    learnerName: 'Meera Iyer',
-    enrolledCourses: 3,
-    avgCompletion: 72,
-    avgAccuracy: 76,
-    weakestTopic: 'NoSQL Schema Modeling & Indexes',
-    weakestAccuracy: 60,
-    quizzesTaken: 5,
-    status: 'On Track',
-  },
-];
+/**
+ * Aggregates Topic-wise Assessment Accuracy % strictly from latest attempts.
+ */
+export function aggregateTopicAccuracy(latestAttempts = []) {
+  const topicMap = new Map();
 
-let inMemoryFallbackTopics = JSON.parse(JSON.stringify(initialDemoTopics)).map((t) => ({
-  ...t,
-  lastStudiedAt: new Date(t.lastStudiedAt),
-}));
+  for (const att of latestAttempts) {
+    const courseId = String(att.courseId || '');
+    const courseTitle = att.courseTitle || 'Course';
+
+    if (Array.isArray(att.questionResults) && att.questionResults.length > 0) {
+      for (const qr of att.questionResults) {
+        const topicName = (qr.topic || att.topic || 'General').trim();
+        const key = `${courseId}::${topicName.toLowerCase()}`;
+        if (!topicMap.has(key)) {
+          topicMap.set(key, {
+            topic: topicName,
+            courseId,
+            courseTitle,
+            questionsAttempted: 0,
+            questionsCorrect: 0,
+            lastStudiedAt: att.createdAt,
+          });
+        }
+        const entry = topicMap.get(key);
+        entry.questionsAttempted += 1;
+        if (qr.isCorrect) entry.questionsCorrect += 1;
+        if (new Date(att.createdAt) > new Date(entry.lastStudiedAt)) {
+          entry.lastStudiedAt = att.createdAt;
+        }
+      }
+    } else {
+      const topicName = (att.topic || 'General').trim();
+      const key = `${courseId}::${topicName.toLowerCase()}`;
+      if (!topicMap.has(key)) {
+        topicMap.set(key, {
+          topic: topicName,
+          courseId,
+          courseTitle,
+          questionsAttempted: 0,
+          questionsCorrect: 0,
+          lastStudiedAt: att.createdAt,
+        });
+      }
+      const entry = topicMap.get(key);
+      entry.questionsAttempted += Number(att.totalQuestions) || 0;
+      entry.questionsCorrect += Number(att.score) || 0;
+      if (new Date(att.createdAt) > new Date(entry.lastStudiedAt)) {
+        entry.lastStudiedAt = att.createdAt;
+      }
+    }
+  }
+
+  return Array.from(topicMap.values()).map((entry) => {
+    const accuracyPercentage =
+      entry.questionsAttempted > 0
+        ? Math.round((entry.questionsCorrect / entry.questionsAttempted) * 100)
+        : 0;
+
+    let status = 'Needs Practice';
+    if (accuracyPercentage >= 85) status = 'Mastered';
+    else if (accuracyPercentage >= 70) status = 'Strong';
+    else if (accuracyPercentage >= 50) status = 'On Track';
+
+    return {
+      ...entry,
+      accuracyPercentage,
+      status,
+    };
+  });
+}
 
 const generateInsights = (topics) => {
   if (!topics || topics.length === 0) {
     return {
-      recommendation: 'Enroll in courses and complete lessons or quizzes to generate topic analytics.',
-      topStrength: 'No assessment data recorded yet.',
+      recommendation:
+        'Complete lessons and attempt quizzes in your enrolled courses to generate topic-wise accuracy insights.',
+      topStrength: 'No graded quiz attempts recorded yet.',
       focusArea: null,
       topPerforming: null,
     };
   }
 
   const sortedAsc = [...topics].sort((a, b) => a.accuracyPercentage - b.accuracyPercentage);
-  const weakest = sortedAsc.find((t) => t.status === 'Needs Practice' || t.accuracyPercentage < 60) || sortedAsc[0];
+  const weakest = sortedAsc[0];
 
   const sortedDesc = [...topics].sort((a, b) => b.accuracyPercentage - a.accuracyPercentage);
-  const strongest = sortedDesc.find((t) => t.accuracyPercentage >= 80 || t.status === 'Mastered') || sortedDesc[0];
-
-  const recommendation = weakest
-    ? `Focus Area: Your accuracy in "${weakest.topic}" is ${weakest.accuracyPercentage}%. Review the ${weakest.courseTitle} study materials and take a practice quiz.`
-    : 'Great progress! You are meeting or exceeding mastery thresholds across all tracked topics.';
-
-  const topStrength = strongest
-    ? `Strength Highlight: High proficiency in "${strongest.topic}" with ${strongest.accuracyPercentage}% accuracy (${strongest.questionsCorrect}/${strongest.questionsAttempted} correct).`
-    : '';
+  const strongest = sortedDesc[0];
 
   return {
-    recommendation,
-    topStrength,
-    focusArea: weakest
-      ? {
-          topic: weakest.topic,
-          courseTitle: weakest.courseTitle,
-          accuracyPercentage: weakest.accuracyPercentage,
-          status: weakest.status,
-        }
-      : null,
-    topPerforming: strongest
-      ? {
-          topic: strongest.topic,
-          courseTitle: strongest.courseTitle,
-          accuracyPercentage: strongest.accuracyPercentage,
-          status: strongest.status,
-        }
-      : null,
+    recommendation: weakest
+      ? `Focus Area: Your latest accuracy in "${weakest.topic}" is ${weakest.accuracyPercentage}% (${weakest.questionsCorrect}/${weakest.questionsAttempted}). Review "${weakest.courseTitle}" materials.`
+      : 'Great progress across your topics.',
+    topStrength: strongest
+      ? `Top Strength: "${strongest.topic}" at ${strongest.accuracyPercentage}% accuracy (${strongest.questionsCorrect}/${strongest.questionsAttempted}).`
+      : '',
+    focusArea: weakest || null,
+    topPerforming: strongest || null,
   };
 };
 
 /**
- * Shared helper invoked when a learner submits a quiz so quiz scores
- * automatically feed into Topic-Wise Analytics.
- */
-export const recordQuizToAnalytics = async ({
-  courseId,
-  courseTitle,
-  topic,
-  questionsAttempted,
-  questionsCorrect,
-  timeSpentMinutes = 10,
-  userId = 'demo-learner-1',
-  learnerName = 'Dhruv Prakash',
-}) => {
-  const attempted = Math.max(0, Number(questionsAttempted) || 0);
-  const correct = Math.min(attempted, Math.max(0, Number(questionsCorrect) || 0));
-  if (attempted === 0 || !topic) return null;
-
-  const isDbConnected = mongoose.connection.readyState === 1;
-
-  if (!isDbConnected) {
-    const clean = topic.trim().toLowerCase();
-    let target = inMemoryFallbackTopics.find(
-      (t) => t.topic.toLowerCase() === clean && (!courseId || String(t.courseId) === String(courseId))
-    ) || inMemoryFallbackTopics.find((t) => t.topic.toLowerCase() === clean);
-
-    if (!target) {
-      target = {
-        _id: `demo-topic-${Date.now()}`,
-        topic: topic.trim(),
-        courseId: String(courseId || 'demo-course-1'),
-        courseTitle: courseTitle || 'Course Curriculum',
-        userId,
-        learnerName,
-        completedLessons: 1,
-        totalLessons: 1,
-        questionsAttempted: 0,
-        questionsCorrect: 0,
-        timeSpentMinutes: 0,
-      };
-      inMemoryFallbackTopics.push(target);
-    }
-
-    target.questionsAttempted += attempted;
-    target.questionsCorrect += correct;
-    target.timeSpentMinutes += Math.max(1, Number(timeSpentMinutes) || 10);
-    target.lastStudiedAt = new Date();
-
-    const metrics = calculateTopicMetrics({
-      completedLessons: target.completedLessons,
-      totalLessons: target.totalLessons,
-      questionsAttempted: target.questionsAttempted,
-      questionsCorrect: target.questionsCorrect,
-    });
-    Object.assign(target, metrics);
-    return target;
-  }
-
-  let record = await TopicProgress.findOne({
-    userId,
-    courseId: String(courseId),
-    topic: topic.trim(),
-  });
-
-  if (!record) {
-    record = new TopicProgress({
-      userId,
-      learnerName,
-      courseId: String(courseId),
-      courseTitle: courseTitle || 'Course Curriculum',
-      topic: topic.trim(),
-      totalLessons: 1,
-      completedLessons: 1,
-      questionsAttempted: 0,
-      questionsCorrect: 0,
-      timeSpentMinutes: 0,
-    });
-  }
-
-  record.questionsAttempted += attempted;
-  record.questionsCorrect += correct;
-  record.timeSpentMinutes += Math.max(1, Number(timeSpentMinutes) || 10);
-  await record.save();
-  return record;
-};
-
-/**
  * GET /api/analytics/topics
+ * Real DB-backed Topic-Wise Assessment Accuracy % (Latest Attempt Rule)
+ * + Lesson Completion % per course.
  */
 export const getTopicAnalytics = async (req, res, next) => {
   try {
-    const { courseId, status, search, userId = 'demo-learner-1' } = req.query;
-    const isDbConnected = mongoose.connection.readyState === 1;
+    const { courseId, status, search } = req.query;
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const targetLearnerId =
+      req.user.role === 'learner'
+        ? req.user.userId
+        : req.query.userId || req.user.userId;
 
-    if (!isDbConnected) {
-      let filtered = [...inMemoryFallbackTopics];
-      if (courseId && courseId !== 'all') {
-        filtered = filtered.filter((t) => String(t.courseId) === String(courseId));
-      }
-      if (status && status !== 'all') {
-        filtered = filtered.filter((t) => t.status.toLowerCase() === status.toLowerCase());
-      }
-      if (search) {
-        const q = search.toLowerCase();
-        filtered = filtered.filter(
-          (t) => t.topic.toLowerCase().includes(q) || (t.courseTitle && t.courseTitle.toLowerCase().includes(q))
-        );
-      }
-      return res.status(200).json({ success: true, count: filtered.length, isDemoData: true, data: filtered });
+    const attemptFilter = {
+      organizationId: orgId,
+      learnerId: String(targetLearnerId),
+    };
+    if (courseId && courseId !== 'all') {
+      attemptFilter.courseId = String(courseId);
     }
 
-    const filter = {};
-    if (userId) filter.userId = userId;
-    if (courseId && courseId !== 'all') filter.courseId = String(courseId);
-    if (status && status !== 'all') filter.status = status;
+    const allAttempts = await QuizAttempt.find(attemptFilter).sort({ createdAt: -1 }).lean();
+    const latestAttempts = selectLatestAttempts(allAttempts);
+    let topics = aggregateTopicAccuracy(latestAttempts);
+
+    // Enrich each topic row with the learner's real lesson completion % for that course
+    const enrollments = mongoose.Types.ObjectId.isValid(targetLearnerId)
+      ? await Enrollment.find({
+          organizationId: orgId,
+          learnerId: new mongoose.Types.ObjectId(targetLearnerId),
+        })
+          .populate('courseId', 'title modules')
+          .lean()
+      : [];
+
+    const courseProgressMap = new Map();
+    for (const enr of enrollments) {
+      if (enr.courseId) {
+        const stats = computeCourseLessonStats(enr.courseId, enr.completedLessons);
+        courseProgressMap.set(String(enr.courseId._id), stats);
+      }
+    }
+
+    topics = topics.map((t) => {
+      const courseStats = courseProgressMap.get(String(t.courseId));
+      return {
+        ...t,
+        _id: `${t.courseId}-${t.topic}`,
+        completedLessons: courseStats ? courseStats.completedCount : 0,
+        totalLessons: courseStats ? courseStats.totalLessons : 0,
+        completionPercentage: courseStats ? courseStats.progressPercentage : 0,
+      };
+    });
+
+    if (status && status !== 'all') {
+      topics = topics.filter((t) => t.status.toLowerCase() === status.toLowerCase());
+    }
     if (search) {
-      filter.$or = [
-        { topic: { $regex: search, $options: 'i' } },
-        { courseTitle: { $regex: search, $options: 'i' } },
-      ];
+      const q = search.toLowerCase();
+      topics = topics.filter(
+        (t) =>
+          t.topic.toLowerCase().includes(q) ||
+          (t.courseTitle && t.courseTitle.toLowerCase().includes(q))
+      );
     }
 
-    let records = await TopicProgress.find(filter).sort({ masteryScore: -1 });
-    if (records.length === 0 && (!courseId || courseId === 'all') && !status && !search) {
-      // Fall back gracefully if DB has no topic records yet
-      return res.status(200).json({
-        success: true,
-        count: inMemoryFallbackTopics.length,
-        isDemoData: true,
-        data: inMemoryFallbackTopics,
-      });
-    }
+    topics.sort((a, b) => b.accuracyPercentage - a.accuracyPercentage);
 
-    res.status(200).json({ success: true, count: records.length, isDemoData: false, data: records });
+    return res.status(200).json({
+      success: true,
+      count: topics.length,
+      data: topics,
+    });
   } catch (error) {
     next(error);
   }
@@ -342,51 +204,92 @@ export const getTopicAnalytics = async (req, res, next) => {
 
 /**
  * GET /api/analytics/summary
+ * Real DB-backed learner summary:
+ * 1. Lesson Completion Percentage (from Enrollment + Course)
+ * 2. Topic-Wise Assessment Accuracy Percentage (Latest Attempt Rule)
  */
 export const getAnalyticsSummary = async (req, res, next) => {
   try {
-    const { courseId, userId = 'demo-learner-1' } = req.query;
-    const isDbConnected = mongoose.connection.readyState === 1;
+    const { courseId } = req.query;
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const targetLearnerId =
+      req.user.role === 'learner'
+        ? req.user.userId
+        : req.query.userId || req.user.userId;
 
-    let topics = [];
-    if (!isDbConnected) {
-      topics = [...inMemoryFallbackTopics];
-      if (courseId && courseId !== 'all') {
-        topics = topics.filter((t) => String(t.courseId) === String(courseId));
-      }
-    } else {
-      const filter = { userId };
-      if (courseId && courseId !== 'all') filter.courseId = String(courseId);
-      topics = await TopicProgress.find(filter);
-      if (topics.length === 0 && (!courseId || courseId === 'all')) {
-        topics = [...inMemoryFallbackTopics];
-      }
+    const enrollmentFilter = {
+      organizationId: orgId,
+      ...(mongoose.Types.ObjectId.isValid(targetLearnerId)
+        ? { learnerId: new mongoose.Types.ObjectId(targetLearnerId) }
+        : {}),
+    };
+    if (courseId && courseId !== 'all' && mongoose.Types.ObjectId.isValid(courseId)) {
+      enrollmentFilter.courseId = new mongoose.Types.ObjectId(courseId);
     }
 
-    const totalTopics = topics.length;
-    const completedTopics = topics.filter((t) => t.completionPercentage === 100 || t.status === 'Mastered').length;
-    const totalQuestionsAttempted = topics.reduce((acc, t) => acc + (t.questionsAttempted || 0), 0);
-    const totalQuestionsCorrect = topics.reduce((acc, t) => acc + (t.questionsCorrect || 0), 0);
-    const averageAccuracy = totalQuestionsAttempted > 0
-      ? Math.round((totalQuestionsCorrect / totalQuestionsAttempted) * 100)
-      : 0;
-    const overallMasteryScore = totalTopics > 0
-      ? Math.round(topics.reduce((acc, t) => acc + (t.masteryScore || 0), 0) / totalTopics)
-      : 0;
-    const focusAreasCount = topics.filter((t) => t.status === 'Needs Practice' || t.accuracyPercentage < 60).length;
-    const totalStudyTimeMinutes = topics.reduce((acc, t) => acc + (t.timeSpentMinutes || 0), 0);
+    const enrollments = await Enrollment.find(enrollmentFilter)
+      .populate('courseId', 'title modules isPublished')
+      .lean();
 
-    res.status(200).json({
+    let totalLessons = 0;
+    let completedLessons = 0;
+    const coursesProgress = [];
+
+    for (const enr of enrollments) {
+      if (!enr.courseId) continue;
+      const stats = computeCourseLessonStats(enr.courseId, enr.completedLessons);
+      totalLessons += stats.totalLessons;
+      completedLessons += stats.completedCount;
+      coursesProgress.push({
+        courseId: String(enr.courseId._id),
+        courseTitle: enr.courseId.title,
+        completedLessons: stats.completedCount,
+        totalLessons: stats.totalLessons,
+        completionPercentage: stats.progressPercentage,
+      });
+    }
+
+    const lessonCompletionPercentage =
+      totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+
+    const attemptFilter = {
+      organizationId: orgId,
+      learnerId: String(targetLearnerId),
+    };
+    if (courseId && courseId !== 'all') {
+      attemptFilter.courseId = String(courseId);
+    }
+
+    const allAttempts = await QuizAttempt.find(attemptFilter).sort({ createdAt: -1 }).lean();
+    const latestAttempts = selectLatestAttempts(allAttempts);
+    const topics = aggregateTopicAccuracy(latestAttempts);
+
+    const totalQuestionsAttempted = topics.reduce((a, t) => a + t.questionsAttempted, 0);
+    const totalQuestionsCorrect = topics.reduce((a, t) => a + t.questionsCorrect, 0);
+    const averageAccuracy =
+      totalQuestionsAttempted > 0
+        ? Math.round((totalQuestionsCorrect / totalQuestionsAttempted) * 100)
+        : 0;
+
+    const completedTopics = topics.filter((t) => t.accuracyPercentage >= 85).length;
+    const focusAreasCount = topics.filter((t) => t.accuracyPercentage < 60).length;
+
+    return res.status(200).json({
       success: true,
       data: {
-        totalTopics,
+        lessonCompletionPercentage,
+        completedLessons,
+        totalLessons,
+        enrolledCoursesCount: coursesProgress.length,
+        coursesProgress,
+        totalTopics: topics.length,
         completedTopics,
-        overallMasteryScore,
         averageAccuracy,
         focusAreasCount,
         totalQuestionsAttempted,
         totalQuestionsCorrect,
-        totalStudyTimeMinutes,
+        latestQuizzesCount: latestAttempts.length,
+        totalQuizSubmissions: allAttempts.length,
         insights: generateInsights(topics),
       },
     });
@@ -396,100 +299,139 @@ export const getAnalyticsSummary = async (req, res, next) => {
 };
 
 /**
- * POST /api/analytics/practice
- */
-export const recordPracticeAttempt = async (req, res, next) => {
-  try {
-    const {
-      topicId,
-      courseId,
-      courseTitle,
-      topic,
-      questionsAttempted = 0,
-      questionsCorrect = 0,
-      timeSpentMinutes = 15,
-      userId = 'demo-learner-1',
-    } = req.body;
-
-    const attempted = Math.max(0, Number(questionsAttempted) || 0);
-    const correct = Math.min(attempted, Math.max(0, Number(questionsCorrect) || 0));
-    const studyMins = Math.max(1, Number(timeSpentMinutes) || 15);
-
-    if (attempted <= 0) {
-      return res.status(400).json({ success: false, message: 'questionsAttempted must be greater than 0' });
-    }
-
-    const updated = await recordQuizToAnalytics({
-      courseId,
-      courseTitle,
-      topic: topic || (inMemoryFallbackTopics.find((t) => String(t._id) === String(topicId))?.topic) || 'General Topic',
-      questionsAttempted: attempted,
-      questionsCorrect: correct,
-      timeSpentMinutes: studyMins,
-      userId,
-    });
-
-    res.status(200).json({
-      success: true,
-      message: `Practice session logged (+${correct}/${attempted} correct). New accuracy: ${updated?.accuracyPercentage ?? 0}%.`,
-      data: updated,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
  * GET /api/analytics/instructor
- * Cohort & student-level analytics for the Instructor Portal
+ * Real DB-backed Cohort & Student Analytics scoped to organizationId
+ * and assigned courses (or all org courses for admin).
  */
 export const getInstructorAnalytics = async (req, res, next) => {
   try {
-    const isDbConnected = mongoose.connection.readyState === 1;
-    let topics = [];
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const userObjId = new mongoose.Types.ObjectId(req.user.userId);
 
-    if (!isDbConnected) {
-      topics = [...inMemoryFallbackTopics];
-    } else {
-      topics = await TopicProgress.find({});
-      if (topics.length === 0) topics = [...inMemoryFallbackTopics];
+    const courseFilter = { organizationId: orgId };
+    if (req.user.role === 'instructor') {
+      courseFilter.$or = [{ instructorId: userObjId }, { assignedInstructors: userObjId }];
     }
 
-    // Build primary demo learner summary dynamically from current topic state
-    const primaryAttempted = topics.reduce((a, t) => a + (t.questionsAttempted || 0), 0);
-    const primaryCorrect = topics.reduce((a, t) => a + (t.questionsCorrect || 0), 0);
-    const primaryAvgAcc = primaryAttempted > 0 ? Math.round((primaryCorrect / primaryAttempted) * 100) : 0;
-    const primaryAvgComp = topics.length > 0
-      ? Math.round(topics.reduce((a, t) => a + (t.completionPercentage || 0), 0) / topics.length)
-      : 0;
-    const sortedWeak = [...topics].sort((a, b) => a.accuracyPercentage - b.accuracyPercentage);
-    const weakest = sortedWeak[0];
+    const courses = await Course.find(courseFilter).lean();
+    const courseIds = courses.map((c) => c._id);
+    const courseIdStrings = courseIds.map(String);
 
-    const primaryLearner = {
-      learnerId: 'demo-learner-1',
-      learnerName: 'Dhruv Prakash',
-      enrolledCourses: 3,
-      avgCompletion: primaryAvgComp,
-      avgAccuracy: primaryAvgAcc,
-      weakestTopic: weakest ? weakest.topic : 'N/A',
-      weakestAccuracy: weakest ? weakest.accuracyPercentage : 0,
-      quizzesTaken: Math.max(4, Math.round(primaryAttempted / 15)),
-      status: primaryAvgAcc >= 80 ? 'Excelling' : primaryAvgAcc >= 60 ? 'On Track' : 'Needs Support',
-    };
+    const [enrollments, allAttempts] = await Promise.all([
+      Enrollment.find({ organizationId: orgId, courseId: { $in: courseIds } })
+        .populate('learnerId', 'name email isActive')
+        .populate('courseId', 'title modules')
+        .lean(),
+      QuizAttempt.find({
+        organizationId: orgId,
+        courseId: { $in: courseIdStrings },
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
 
-    const learners = [primaryLearner, ...demoCohortLearners];
-    const topicsNeedingAttention = topics
-      .filter((t) => t.accuracyPercentage < 70 || t.status === 'Needs Practice')
+    const latestAttempts = selectLatestAttempts(allAttempts);
+    const topicsBreakdown = aggregateTopicAccuracy(latestAttempts);
+
+    // Build per-learner metrics from real enrollments & latest quiz attempts
+    const learnerMap = new Map();
+
+    for (const enr of enrollments) {
+      if (!enr.learnerId) continue;
+      const lid = String(enr.learnerId._id);
+      if (!learnerMap.has(lid)) {
+        learnerMap.set(lid, {
+          learnerId: lid,
+          learnerName: enr.learnerId.name,
+          learnerEmail: enr.learnerId.email,
+          isActive: enr.learnerId.isActive !== false,
+          enrolledCourses: 0,
+          totalLessons: 0,
+          completedLessons: 0,
+          attempts: [],
+        });
+      }
+      const l = learnerMap.get(lid);
+      l.enrolledCourses += 1;
+      if (enr.courseId) {
+        const stats = computeCourseLessonStats(enr.courseId, enr.completedLessons);
+        l.totalLessons += stats.totalLessons;
+        l.completedLessons += stats.completedCount;
+      }
+    }
+
+    for (const att of latestAttempts) {
+      const lid = String(att.learnerId);
+      if (!learnerMap.has(lid)) {
+        learnerMap.set(lid, {
+          learnerId: lid,
+          learnerName: att.learnerName || 'Learner',
+          learnerEmail: '',
+          isActive: true,
+          enrolledCourses: 0,
+          totalLessons: 0,
+          completedLessons: 0,
+          attempts: [],
+        });
+      }
+      learnerMap.get(lid).attempts.push(att);
+    }
+
+    const learners = Array.from(learnerMap.values()).map((l) => {
+      const avgCompletion =
+        l.totalLessons > 0 ? Math.round((l.completedLessons / l.totalLessons) * 100) : 0;
+
+      const learnerTopics = aggregateTopicAccuracy(l.attempts);
+      const qAttempted = learnerTopics.reduce((a, t) => a + t.questionsAttempted, 0);
+      const qCorrect = learnerTopics.reduce((a, t) => a + t.questionsCorrect, 0);
+      const avgAccuracy = qAttempted > 0 ? Math.round((qCorrect / qAttempted) * 100) : 0;
+
+      const sortedWeak = [...learnerTopics].sort(
+        (a, b) => a.accuracyPercentage - b.accuracyPercentage
+      );
+      const weakest = sortedWeak[0] || null;
+
+      let status = 'No Attempts Yet';
+      if (qAttempted > 0) {
+        status = avgAccuracy >= 80 ? 'Excelling' : avgAccuracy >= 60 ? 'On Track' : 'Needs Support';
+      } else if (avgCompletion > 0) {
+        status = 'On Track';
+      }
+
+      return {
+        learnerId: l.learnerId,
+        learnerName: l.learnerName,
+        learnerEmail: l.learnerEmail,
+        isActive: l.isActive,
+        enrolledCourses: l.enrolledCourses,
+        avgCompletion,
+        avgAccuracy,
+        weakestTopic: weakest ? weakest.topic : 'N/A',
+        weakestAccuracy: weakest ? weakest.accuracyPercentage : 0,
+        quizzesTaken: l.attempts.length,
+        status,
+      };
+    });
+
+    const topicsNeedingAttention = topicsBreakdown
+      .filter((t) => t.accuracyPercentage < 70)
       .sort((a, b) => a.accuracyPercentage - b.accuracyPercentage);
 
-    const cohortAvgAccuracy = Math.round(
-      learners.reduce((acc, l) => acc + l.avgAccuracy, 0) / learners.length
-    );
-    const cohortAvgCompletion = Math.round(
-      learners.reduce((acc, l) => acc + l.avgCompletion, 0) / learners.length
-    );
+    const learnersWithQuizzes = learners.filter((l) => l.quizzesTaken > 0);
+    const cohortAvgAccuracy =
+      learnersWithQuizzes.length > 0
+        ? Math.round(
+            learnersWithQuizzes.reduce((acc, l) => acc + l.avgAccuracy, 0) /
+              learnersWithQuizzes.length
+          )
+        : 0;
 
-    res.status(200).json({
+    const cohortAvgCompletion =
+      learners.length > 0
+        ? Math.round(learners.reduce((acc, l) => acc + l.avgCompletion, 0) / learners.length)
+        : 0;
+
+    return res.status(200).json({
       success: true,
       data: {
         cohortSummary: {
@@ -500,8 +442,78 @@ export const getInstructorAnalytics = async (req, res, next) => {
           topicsNeedingAttentionCount: topicsNeedingAttention.length,
         },
         learners,
-        topicsBreakdown: topics,
+        topicsBreakdown,
         topicsNeedingAttention,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/analytics/admin
+ * Admin-only organization-wide analytics using real DB records and Latest Attempt Rule.
+ */
+export const getAdminAnalytics = async (req, res, next) => {
+  try {
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+
+    const [users, courses, enrollments, allAttempts] = await Promise.all([
+      User.find({ organizationId: orgId }).select('role isActive').lean(),
+      Course.find({ organizationId: orgId }).select('title isPublished modules').lean(),
+      Enrollment.find({ organizationId: orgId }).populate('courseId', 'modules').lean(),
+      QuizAttempt.find({ organizationId: orgId }).sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const latestAttempts = selectLatestAttempts(allAttempts);
+    const topicAccuracy = aggregateTopicAccuracy(latestAttempts);
+
+    let totalLessonSlots = 0;
+    let completedLessonSlots = 0;
+    for (const enr of enrollments) {
+      if (!enr.courseId) continue;
+      const stats = computeCourseLessonStats(enr.courseId, enr.completedLessons);
+      totalLessonSlots += stats.totalLessons;
+      completedLessonSlots += stats.completedCount;
+    }
+
+    const avgLessonCompletion =
+      totalLessonSlots > 0 ? Math.round((completedLessonSlots / totalLessonSlots) * 100) : 0;
+
+    const totalQuestionsAttempted = topicAccuracy.reduce((a, t) => a + t.questionsAttempted, 0);
+    const totalQuestionsCorrect = topicAccuracy.reduce((a, t) => a + t.questionsCorrect, 0);
+    const avgAssessmentAccuracy =
+      totalQuestionsAttempted > 0
+        ? Math.round((totalQuestionsCorrect / totalQuestionsAttempted) * 100)
+        : 0;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        users: {
+          total: users.length,
+          active: users.filter((u) => u.isActive !== false).length,
+          admins: users.filter((u) => u.role === 'admin').length,
+          instructors: users.filter((u) => u.role === 'instructor').length,
+          learners: users.filter((u) => u.role === 'learner').length,
+        },
+        courses: {
+          total: courses.length,
+          published: courses.filter((c) => c.isPublished !== false).length,
+          draft: courses.filter((c) => c.isPublished === false).length,
+        },
+        enrollments: {
+          total: enrollments.length,
+          completed: enrollments.filter((e) => e.status === 'completed').length,
+        },
+        metrics: {
+          avgLessonCompletion,
+          avgAssessmentAccuracy,
+          totalLatestAttempts: latestAttempts.length,
+          totalQuizSubmissions: allAttempts.length,
+        },
+        topicAccuracy,
       },
     });
   } catch (error) {

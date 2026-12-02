@@ -12,11 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import { getQuizzes, getQuizAttempts, submitQuiz } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import { extractCourseIdentifier } from '../../utils/materials';
 
 export default function LearnerQuizzesPage({ courses = [] }) {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const [quizzes, setQuizzes] = useState([]);
   const [attemptsByQuiz, setAttemptsByQuiz] = useState({});
@@ -41,7 +43,7 @@ export default function LearnerQuizzesPage({ courses = [] }) {
       setError('');
       const [quizRes, attemptRes] = await Promise.all([
         getQuizzes({ role: 'learner' }),
-        getQuizAttempts({ learnerName: 'Dhruv Prakash' }).catch(() => ({ success: false, data: [] })),
+        getQuizAttempts({ learnerId: user?.id }).catch(() => ({ success: false, data: [] })),
       ]);
       if (quizRes?.success) {
         setQuizzes(quizRes.data || []);
@@ -87,7 +89,8 @@ export default function LearnerQuizzesPage({ courses = [] }) {
       setError('');
       const res = await submitQuiz(activeQuiz._id, {
         answers: answersArray,
-        learnerName: 'Dhruv Prakash',
+        learnerId: user?.id,
+        learnerName: user?.name,
       });
       if (res?.success) {
         setQuizResult(res.data);

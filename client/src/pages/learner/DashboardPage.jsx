@@ -212,7 +212,13 @@ export default function DashboardPage({
         {loading ? (
           <LoadingSpinner message="Loading your courses..." />
         ) : courses.length === 0 ? (
-          <EmptyState onSeedDemo={onSeedDemo} />
+          <div className="bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center">
+            <BookOpen className="w-8 h-8 text-indigo-400 mx-auto mb-2" />
+            <h3 className="text-sm font-semibold text-slate-900 mb-1">No assigned courses yet</h3>
+            <p className="text-xs text-slate-500">
+              Once your organization administrator enrolls you in a course, it will appear here.
+            </p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {courses.slice(0, 3).map((course) => (

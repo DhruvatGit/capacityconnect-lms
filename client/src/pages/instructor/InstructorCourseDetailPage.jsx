@@ -21,11 +21,14 @@ import {
 import {
   getCourseById,
   getQuizzes,
+  getEnrollments,
+  getMaterials,
   updateCourse,
   createQuiz,
 } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
+import StudyMaterialCard from '../../components/course/StudyMaterialCard';
 import { extractCourseIdentifier } from '../../utils/materials';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -53,7 +56,7 @@ const emptyLesson = () => ({
 const emptyModule = () => ({ title: '', order: 0, lessons: [emptyLesson()] });
 
 const emptyQuestion = () => ({
-  questionText: '',
+  prompt: '',
   options: ['', '', '', ''],
   correctOptionIndex: 0,
   explanation: '',
@@ -98,12 +101,12 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
     }
     const validQuestions = quizDraft.questions
       .map((q) => ({
-        questionText: q.questionText.trim(),
+        prompt: (q.prompt || q.questionText || '').trim(),
         options: q.options.map((o) => o.trim()),
         correctOptionIndex: Number(q.correctOptionIndex) || 0,
         explanation: q.explanation.trim(),
       }))
-      .filter((q) => q.questionText && q.options.every((o) => o.length > 0));
+      .filter((q) => q.prompt && q.options.every((o) => o.length > 0));
 
     if (validQuestions.length === 0) {
       setQuizErr('Add at least one complete question with all 4 options');
@@ -338,10 +341,10 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
                     <input
                       className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg"
                       placeholder="Question prompt..."
-                      value={q.questionText}
+                      value={q.prompt}
                       onChange={(e) => {
                         const next = [...quizDraft.questions];
-                        next[qIdx] = { ...next[qIdx], questionText: e.target.value };
+                        next[qIdx] = { ...next[qIdx], prompt: e.target.value };
                         setQuizDraft({ ...quizDraft, questions: next });
                       }}
                     />
@@ -557,6 +560,8 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [quizzes, setQuizzes] = useState([]);
+  const [enrollments, setEnrollments] = useState([]);
+  const [materials, setMaterials] = useState([]);
   const [openModules, setOpenModules] = useState({});
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
@@ -574,12 +579,14 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
         setOpenModules(initialOpen);
 
         const cid = extractCourseIdentifier(loaded) || id;
-        const qRes = await getQuizzes({ courseId: cid, role: 'instructor' }).catch(() => ({ success: false }));
+        const [qRes, enrRes, matRes] = await Promise.all([
+          getQuizzes({ courseId: cid }).catch(() => ({ success: false })),
+          getEnrollments({ courseId: cid }).catch(() => ({ success: false })),
+          getMaterials({ courseId: cid }).catch(() => ({ success: false })),
+        ]);
         if (qRes?.success) setQuizzes(Array.isArray(qRes.data) ? qRes.data : []);
-
-        // also load ALL quizzes for topic matching
-        const allQRes = await getQuizzes({ role: 'instructor' }).catch(() => ({ success: false }));
-        if (allQRes?.success) setQuizzes(Array.isArray(allQRes.data) ? allQRes.data : []);
+        if (enrRes?.success) setEnrollments(Array.isArray(enrRes.data) ? enrRes.data : []);
+        if (matRes?.success) setMaterials(Array.isArray(matRes.data) ? matRes.data : []);
       } else {
         setError('Course not found');
       }
@@ -698,12 +705,35 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const nextPub = !(course.isPublished !== false);
+                  const res = await updateCourse(id, { isPublished: nextPub });
+                  if (res?.success) {
+                    setCourse((prev) => ({ ...prev, isPublished: nextPub }));
+                    setSaveMsg(nextPub ? 'Published' : 'Set to Draft');
+                    setTimeout(() => setSaveMsg(''), 2000);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                  course.isPublished !== false
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                {course.isPublished !== false ? 'Published' : 'Draft (Click to Publish)'}
+              </button>
               {onEditCourse && (
                 <button type="button" onClick={() => onEditCourse(course)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
                   <Edit2 className="w-3.5 h-3.5" /> Edit Course
                 </button>
               )}
+              <Link to={`/instructor/materials?courseId=${courseIdentifier}`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors">
+                <FileText className="w-3.5 h-3.5" /> Add Materials
+              </Link>
               <Link to="/instructor/quizzes"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors">
                 <ClipboardCheck className="w-3.5 h-3.5" /> Quiz Builder
@@ -827,6 +857,84 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
           courseTitle={title}
           onAdded={handleAddModule}
         />
+      </section>
+
+      {/* Course Study Materials */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Course Study Materials ({materials.length})</h2>
+            <p className="text-xs text-slate-500">Uploaded PDFs, documents, notes, and video links attached to this course.</p>
+          </div>
+          <Link
+            to={`/instructor/materials?courseId=${courseIdentifier}`}
+            className="text-xs font-semibold text-emerald-700 hover:underline"
+          >
+            + Upload / Manage Materials
+          </Link>
+        </div>
+        {materials.length === 0 ? (
+          <div className="p-6 text-center bg-white border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+            No standalone materials attached yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {materials.map((m) => (
+              <StudyMaterialCard key={m._id} material={m} accentColor="emerald" />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Assigned Learners & Completion Progress */}
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-slate-100">
+          <h2 className="text-base font-bold text-slate-900">
+            Assigned Learners &amp; Lesson Completion ({enrollments.length})
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Monitor enrolled learners&apos; syllabus progress for this course.
+          </p>
+        </div>
+        {enrollments.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500">
+            No learners enrolled in this course yet. Organization admins can enroll learners in Users &amp; Enrollments.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 font-mono uppercase text-[11px] border-b border-slate-200">
+                <tr>
+                  <th className="px-5 py-3">Learner</th>
+                  <th className="px-5 py-3">Lessons Completed</th>
+                  <th className="px-5 py-3">Completion %</th>
+                  <th className="px-5 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {enrollments.map((enr) => (
+                  <tr key={enr._id}>
+                    <td className="px-5 py-3 font-semibold text-slate-900">
+                      {enr.learnerName}
+                      <span className="block text-[11px] font-normal text-slate-500">{enr.learnerEmail}</span>
+                    </td>
+                    <td className="px-5 py-3 font-mono">
+                      {enr.completedLessonsCount} / {enr.totalLessonsCount}
+                    </td>
+                    <td className="px-5 py-3 font-mono font-bold text-emerald-700">
+                      {enr.progressPercentage}%
+                    </td>
+                    <td className="px-5 py-3">
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {enr.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

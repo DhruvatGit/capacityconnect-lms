@@ -25,7 +25,7 @@ const studyMaterialSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['lecture_notes', 'video', 'slides', 'reference_link', 'reading'],
+      enum: ['lecture_notes', 'video', 'slides', 'reference_link', 'reading', 'document', 'pdf'],
       default: 'lecture_notes',
     },
     content: {
@@ -38,6 +38,23 @@ const studyMaterialSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    fileName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    storedFileName: {
+      type: String,
+      default: '',
+    },
+    mimeType: {
+      type: String,
+      default: '',
+    },
+    fileSize: {
+      type: Number,
+      default: 0,
+    },
     durationMinutes: {
       type: Number,
       default: 15,
@@ -45,17 +62,24 @@ const studyMaterialSchema = new mongoose.Schema(
     },
     createdBy: {
       type: String,
-      default: 'Dr. Sarah Mitchell',
+      default: 'Faculty Instructor',
       trim: true,
     },
+    createdById: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: false,
+    },
     organizationId: {
-      type: String,
-      default: 'org-demo-default',
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: [true, 'Organization reference is required'],
       index: true,
     },
   },
   { timestamps: true }
 );
 
-export const StudyMaterial = mongoose.model('StudyMaterial', studyMaterialSchema);
+export const StudyMaterial =
+  mongoose.models.StudyMaterial || mongoose.model('StudyMaterial', studyMaterialSchema);
 export default StudyMaterial;

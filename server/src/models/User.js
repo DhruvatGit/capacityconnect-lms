@@ -22,7 +22,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: {
       type: String,
       required: [true, 'Password hash is required'],
-      select: false, // Prevents password hash from being returned in queries by default
+      select: false,
     },
     role: {
       type: String,
@@ -32,6 +32,11 @@ const userSchema = new mongoose.Schema(
       },
       default: 'learner',
       required: [true, 'User role is required'],
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+      index: true,
     },
     organizationId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -48,21 +53,14 @@ const userSchema = new mongoose.Schema(
 // Compound Unique Index: Enforces unique email per organization
 userSchema.index({ organizationId: 1, email: 1 }, { unique: true });
 
-/**
- * Static method to securely hash a plaintext password with bcryptjs
- * Uses 10 salt rounds (standard secure work factor)
- */
 userSchema.statics.hashPassword = async function (plainTextPassword) {
-  if (!plainTextPassword || plainTextPassword.length < 6) {
-    throw new Error('Password must be at least 6 characters long');
+  if (!plainTextPassword || plainTextPassword.length < 8) {
+    throw new Error('Password must be at least 8 characters long');
   }
   const salt = await bcrypt.genSalt(10);
   return bcrypt.hash(plainTextPassword, salt);
 };
 
-/**
- * Instance method to compare a candidate password against the stored password hash
- */
 userSchema.methods.comparePassword = async function (candidatePassword) {
   if (!this.passwordHash) {
     throw new Error('Password hash not selected in query. Use .select("+passwordHash")');
@@ -70,6 +68,5 @@ userSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.passwordHash);
 };
 
-export const User = mongoose.model('User', userSchema);
+export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export default User;
-

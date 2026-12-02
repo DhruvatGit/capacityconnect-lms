@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, BookOpen, User, ArrowRight, Trash2, Edit2, AlertTriangle, X, Layers, ClipboardCheck, FileText } from 'lucide-react';
-import { usePortal } from '../../context/PortalContext';
+import { useAuth } from '../../context/AuthContext';
 
 export default function CourseCard({ course, onDeleteCourse, onEditCourse, detailPath, instructorMode = false, quizzesCount, materialsCount }) {
-  const { isInstructor } = usePortal();
-  const canManageCourse = instructorMode && isInstructor;
+  const { canManageCourses } = useAuth();
+  const canManageCourse = instructorMode && canManageCourses;
   const {
     _id,
     title,
@@ -76,6 +76,11 @@ export default function CourseCard({ course, onDeleteCourse, onEditCourse, detai
           <span className="px-2 py-0.5 text-[10px] font-medium bg-slate-900/80 text-white backdrop-blur-sm rounded-full">
             {level}
           </span>
+          {instructorMode && course.isPublished === false && (
+            <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-500 text-white rounded-full">
+              Draft
+            </span>
+          )}
         </div>
 
         {/* Action buttons (Edit & Delete) — strictly restricted to Instructor portal */}

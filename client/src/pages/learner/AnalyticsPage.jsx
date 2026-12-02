@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  BarChart3,
   TrendingUp,
   AlertCircle,
   CheckCircle2,
   Sparkles,
   Award,
   BookOpen,
-  Clock,
   RefreshCw,
   Search,
   Filter,
@@ -19,6 +17,7 @@ import {
   getTopicAnalytics,
   getAnalyticsSummary,
   getCourses,
+  getQuizAttempts,
 } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -27,6 +26,7 @@ export default function AnalyticsPage() {
   const [topics, setTopics] = useState([]);
   const [summary, setSummary] = useState(null);
   const [courses, setCourses] = useState([]);
+  const [attempts, setAttempts] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,11 +47,12 @@ export default function AnalyticsPage() {
       setLoading(true);
       setError('');
       await fetchTopicData(true);
-      getCourses()
-        .then((res) => {
-          if (res?.success && res.data) setCourses(res.data);
-        })
-        .catch(() => {});
+      const [coursesRes, attRes] = await Promise.all([
+        getCourses().catch(() => ({ success: false })),
+        getQuizAttempts().catch(() => ({ success: false })),
+      ]);
+      if (coursesRes?.success && coursesRes.data) setCourses(coursesRes.data);
+      if (attRes?.success && attRes.data) setAttempts(attRes.data);
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Unable to load analytics data.');
     } finally {
@@ -118,7 +119,7 @@ export default function AnalyticsPage() {
   };
 
   if (loading) {
-    return <LoadingSpinner message="Loading topic-wise analytics..." />;
+    return <LoadingSpinner message="Loading your learning progress & topic analytics..." />;
   }
 
   return (
@@ -128,13 +129,13 @@ export default function AnalyticsPage() {
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-semibold mb-2 font-mono">
             <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Learner Topic Mastery</span>
+            <span>Progress &amp; Topic Accuracy</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Topic-Wise Learning Analytics
+            My Learning History &amp; Analytics
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            Track your comprehension across specific knowledge domains, compare quiz accuracy with syllabus completion, and see what to study next.
+            Real-time Lesson Completion Percentage and Topic-Wise Assessment Accuracy Percentage (using the Latest Attempt Rule).
           </p>
         </div>
 
@@ -160,70 +161,97 @@ export default function AnalyticsPage() {
 
       {error && <ErrorBanner message={error} onRetry={() => fetchTopicData(false)} />}
 
-      {/* KPI Summary Cards */}
+      {/* Agreed Metrics KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-mono uppercase">
-            <span>Overall Mastery</span>
-            <Award className="w-4 h-4 text-indigo-600" />
+            <span>Lesson Completion</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <p className="text-3xl font-extrabold text-slate-900 mt-2">
-            {summary ? `${summary.overallMasteryScore}%` : '0%'}
+            {summary?.lessonCompletionPercentage ?? 0}%
           </p>
-          <div className="mt-3 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-            <div className="bg-indigo-600 h-2 rounded-full" style={{ width: `${summary?.overallMasteryScore || 0}%` }} />
+          <p className="text-[11px] text-slate-500 font-mono mt-1">
+            {summary?.completedLessons || 0} / {summary?.totalLessons || 0} lessons completed
+          </p>
+          <div className="mt-2.5 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+            <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${summary?.lessonCompletionPercentage || 0}%` }} />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-slate-500 font-mono uppercase">
+            <span>Topic Quiz Accuracy</span>
+            <Target className="w-4 h-4 text-indigo-600" />
+          </div>
+          <p className="text-3xl font-extrabold text-slate-900 mt-2">
+            {summary?.averageAccuracy ?? 0}%{' '}
+            <span className="text-xs font-mono text-slate-400">
+              ({summary?.totalQuestionsCorrect || 0}/{summary?.totalQuestionsAttempted || 0})
+            </span>
+          </p>
+          <p className="text-[11px] text-slate-500 font-mono mt-1">Latest Attempt Rule</p>
+          <div className="mt-2.5 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+            <div className="bg-indigo-600 h-2 rounded-full" style={{ width: `${summary?.averageAccuracy || 0}%` }} />
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-mono uppercase">
             <span>Topics Mastered</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <Award className="w-4 h-4 text-sky-600" />
           </div>
           <p className="text-3xl font-extrabold text-slate-900 mt-2">
             {summary?.completedTopics || 0}{' '}
             <span className="text-sm font-medium text-slate-400">/ {summary?.totalTopics || 0}</span>
           </p>
-          <div className="mt-3 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-            <div
-              className="bg-emerald-500 h-2 rounded-full"
-              style={{
-                width: `${summary?.totalTopics ? Math.round((summary.completedTopics / summary.totalTopics) * 100) : 0}%`,
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-mono uppercase">
-            <span>Avg Quiz Accuracy</span>
-            <Target className="w-4 h-4 text-sky-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 mt-2">
-            {summary ? `${summary.averageAccuracy}%` : '0%'}{' '}
-            <span className="text-xs font-mono text-slate-400">
-              ({summary?.totalQuestionsCorrect || 0}/{summary?.totalQuestionsAttempted || 0})
-            </span>
+          <p className="text-[11px] text-slate-500 font-mono mt-1">
+            &ge;85% latest topic accuracy
           </p>
-          <div className="mt-3 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-            <div className="bg-sky-500 h-2 rounded-full" style={{ width: `${summary?.averageAccuracy || 0}%` }} />
-          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-mono uppercase">
-            <span>Focus Areas</span>
+            <span>Topics Needing Review</span>
             <AlertCircle className="w-4 h-4 text-rose-600" />
           </div>
           <p className="text-3xl font-extrabold text-rose-600 mt-2">{summary?.focusAreasCount || 0}</p>
-          <p className="text-[11px] text-slate-400 mt-3 font-mono flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" />
-            {summary?.totalStudyTimeMinutes || 0} mins studied
+          <p className="text-[11px] text-slate-500 mt-1 font-mono">
+            {summary?.latestQuizzesCount || 0} quizzes evaluated
           </p>
         </div>
       </div>
 
-      {/* Automated Plain-English Insights */}
+      {/* Course Lesson Completion Breakdown */}
+      {summary?.coursesProgress?.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-3">
+          <h2 className="text-base font-bold text-slate-900">Enrolled Course Lesson Completion</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {summary.coursesProgress.map((cp) => (
+              <Link
+                key={cp.courseId}
+                to={`/learner/courses/${cp.courseId}`}
+                className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-indigo-300 transition-colors space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-900">{cp.courseTitle}</span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {cp.completionPercentage}% ({cp.completedLessons}/{cp.totalLessons})
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 rounded-full"
+                    style={{ width: `${cp.completionPercentage}%` }}
+                  />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Insights */}
       {summary?.insights && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-5 flex items-start gap-4">
@@ -296,54 +324,96 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Topic Breakdown Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {displayedTopics.map((item) => {
-          const cfg = getStatusConfig(item.status);
-          const StatusIcon = cfg.icon;
-          return (
-            <div
-              key={item._id || item.topic}
-              className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
-            >
-              <div className="flex items-start justify-between gap-2">
+      {displayedTopics.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-xs text-slate-500">
+          No topic assessment attempts recorded yet. Complete a quiz in one of your enrolled courses to see your topic-wise accuracy breakdown.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {displayedTopics.map((item) => {
+            const cfg = getStatusConfig(item.status);
+            const StatusIcon = cfg.icon;
+            return (
+              <div
+                key={item._id || item.topic}
+                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-semibold text-indigo-600 font-mono block">
+                      {item.courseTitle}
+                    </span>
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">{item.topic}</h3>
+                  </div>
+                  <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold border flex items-center gap-1 shrink-0 ${cfg.badge}`}>
+                    <StatusIcon className="w-3 h-3" />
+                    {item.status}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Latest Topic Accuracy</span>
+                    <span className="font-bold text-slate-900 font-mono">
+                      {item.accuracyPercentage}% ({item.questionsCorrect}/{item.questionsAttempted} correct)
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className={`h-full rounded-full ${cfg.bar}`} style={{ width: `${item.accuracyPercentage}%` }} />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Course Lesson Completion</span>
+                    <span className="font-bold text-slate-900 font-mono">
+                      {item.completionPercentage}% ({item.completedLessons}/{item.totalLessons} lessons)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${item.completionPercentage}%` }} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Quiz Attempt History */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+        <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4 text-indigo-600" />
+          My Assessment Attempt History
+        </h2>
+        {attempts.length === 0 ? (
+          <p className="text-xs text-slate-500">No quiz submissions yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {attempts.map((a) => (
+              <div key={a._id} className="py-3 flex items-center justify-between text-xs">
                 <div>
-                  <span className="text-[11px] font-semibold text-indigo-600 font-mono block">
-                    {item.courseTitle}
-                  </span>
-                  <h3 className="text-sm font-bold text-slate-900 mt-0.5">{item.topic}</h3>
-                </div>
-                <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold border flex items-center gap-1 shrink-0 ${cfg.badge}`}>
-                  <StatusIcon className="w-3 h-3" />
-                  {item.status}
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Quiz Accuracy</span>
-                  <span className="font-bold text-slate-900 font-mono">
-                    {item.accuracyPercentage}% ({item.questionsCorrect}/{item.questionsAttempted} correct)
+                  <span className="font-bold text-slate-900">{a.quizTitle}</span>
+                  <span className="block text-[11px] text-slate-400 font-mono">
+                    {a.courseTitle} &bull; Topic: {a.topic}
                   </span>
                 </div>
-                <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div className={`h-full rounded-full ${cfg.bar}`} style={{ width: `${item.accuracyPercentage}%` }} />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Lesson Completion</span>
-                  <span className="font-bold text-slate-900 font-mono">
-                    {item.completionPercentage}% ({item.completedLessons}/{item.totalLessons} lessons)
+                <div className="flex items-center gap-3 font-mono">
+                  <span className="text-slate-600">
+                    {a.score}/{a.totalQuestions}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md font-bold text-[11px] ${
+                      a.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {a.percentage}% ({a.passed ? 'Passed' : 'Failed'})
                   </span>
                 </div>
-                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full rounded-full bg-slate-400" style={{ width: `${item.completionPercentage}%` }} />
-                </div>
               </div>
-            </div>
-          );
-        })}
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

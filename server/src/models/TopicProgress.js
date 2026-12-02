@@ -20,18 +20,19 @@ const topicProgressSchema = new mongoose.Schema(
       default: 'General Course',
     },
     organizationId: {
-      type: String,
-      default: 'org-demo-default',
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: [true, 'Organization reference is required'],
       index: true,
     },
     userId: {
       type: String,
-      default: 'demo-learner-1',
+      required: true,
       index: true,
     },
     learnerName: {
       type: String,
-      default: 'Dhruv Prakash',
+      default: 'Learner',
     },
     completedLessons: {
       type: Number,
@@ -89,7 +90,7 @@ const topicProgressSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-topicProgressSchema.index({ userId: 1, courseId: 1, topic: 1 }, { unique: true });
+topicProgressSchema.index({ organizationId: 1, userId: 1, courseId: 1, topic: 1 }, { unique: true });
 
 export const calculateTopicMetrics = ({
   completedLessons = 0,
@@ -149,5 +150,6 @@ topicProgressSchema.pre('save', function (next) {
   next();
 });
 
-export const TopicProgress = mongoose.model('TopicProgress', topicProgressSchema);
+export const TopicProgress =
+  mongoose.models.TopicProgress || mongoose.model('TopicProgress', topicProgressSchema);
 export default TopicProgress;

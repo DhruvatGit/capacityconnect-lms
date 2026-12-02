@@ -15,8 +15,18 @@ import {
   X,
   BarChart3,
   ArrowRight,
+  Download,
+  FileCheck,
 } from 'lucide-react';
-import { getCourseById, getMaterials, getQuizzes, submitQuiz } from '../../services/api';
+import {
+  getCourseById,
+  getMaterials,
+  getQuizzes,
+  submitQuiz,
+  toggleLessonCompletion as apiToggleLessonCompletion,
+  downloadMaterialFile,
+} from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import {
@@ -34,6 +44,26 @@ const MAT_META = {
   reference_link:{ label: 'Reference', color: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
+function getEmbedVideoUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('youtube.com') && u.searchParams.get('v')) {
+      return `https://www.youtube.com/embed/${u.searchParams.get('v')}`;
+    }
+    if (u.hostname === 'youtu.be' && u.pathname.length > 1) {
+      return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
+    }
+    if (u.hostname.includes('vimeo.com')) {
+      const id = u.pathname.split('/').filter(Boolean)[0];
+      if (id && /^\d+$/.test(id)) return `https://player.vimeo.com/video/${id}`;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 function MaterialTypeBadge({ type }) {
   const m = MAT_META[type] || MAT_META.lecture_notes;
   return (
@@ -43,6 +73,7 @@ function MaterialTypeBadge({ type }) {
 
 // ─── Inline Quiz Runner ───────────────────────────────────────────────────────
 function InlineQuizRunner({ quiz, onClose }) {
+  const { user } = useAuth();
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
@@ -56,7 +87,11 @@ function InlineQuizRunner({ quiz, onClose }) {
     setSubmitting(true);
     setErr('');
     try {
-      const res = await submitQuiz(quiz._id, { answers: answersArray, learnerName: 'Dhruv Prakash' });
+      const res = await submitQuiz(quiz._id, {
+        answers: answersArray,
+        learnerId: user?.id,
+        learnerName: user?.name,
+      });
       if (res?.success) setResult(res.data);
       else setErr(res?.message || 'Failed to submit quiz');
     } catch (e) {
@@ -193,6 +228,8 @@ export default function CourseDetailPage() {
   const [courseMaterials, setCourseMaterials] = useState([]);
   const [allQuizzes, setAllQuizzes] = useState([]);
   const [activeQuizForLesson, setActiveQuizForLesson] = useState(null); // { mIdx, lIdx }
+  const [activeVideoKey, setActiveVideoKey] = useState(null);
+  const [togglingLessonId, setTogglingLessonId] = useState(null);
 
   useEffect(() => { fetchCourse(); }, [id]);
 
@@ -232,15 +269,34 @@ export default function CourseDetailPage() {
 
   const toggleModule = (idx) => setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
 
-  const toggleLessonCompletion = (moduleIdx, lessonIdx) => {
+  const toggleLessonCompletion = async (moduleIdx, lessonIdx) => {
     if (!course) return;
-    const updatedModules = [...course.modules];
-    const target = updatedModules[moduleIdx].lessons[lessonIdx];
-    target.isCompleted = !target.isCompleted;
-    let total = 0, completed = 0;
-    updatedModules.forEach((m) => { (m.lessons || []).forEach((l) => { total++; if (l.isCompleted) completed++; }); });
-    const newProgress = total > 0 ? Math.round((completed / total) * 100) : 0;
-    setCourse((prev) => ({ ...prev, progress: newProgress, modules: updatedModules }));
+    const targetLesson = course.modules?.[moduleIdx]?.lessons?.[lessonIdx];
+    if (!targetLesson?._id) return;
+
+    try {
+      setTogglingLessonId(String(targetLesson._id));
+      const res = await apiToggleLessonCompletion(course._id || id, targetLesson._id);
+      if (res?.success && res.data) {
+        const completedSet = new Set((res.data.completedLessons || []).map(String));
+        const updatedModules = course.modules.map((m) => ({
+          ...m,
+          lessons: (m.lessons || []).map((l) => ({
+            ...l,
+            isCompleted: completedSet.has(String(l._id)),
+          })),
+        }));
+        setCourse((prev) => ({
+          ...prev,
+          progress: res.data.progressPercentage,
+          modules: updatedModules,
+        }));
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to update lesson completion');
+    } finally {
+      setTogglingLessonId(null);
+    }
   };
 
   if (loading) return <LoadingSpinner message="Loading course details..." />;
@@ -433,8 +489,10 @@ export default function CourseDetailPage() {
                               <div className="flex items-center gap-3 flex-1">
                                 <button
                                   onClick={() => toggleLessonCompletion(mIdx, lIdx)}
-                                  className="text-slate-400 hover:text-emerald-600 transition-colors shrink-0"
-                                  title="Toggle lesson completion"
+                                  disabled={togglingLessonId === String(lesson._id)}
+                                  className="text-slate-400 hover:text-emerald-600 transition-colors shrink-0 disabled:opacity-50"
+                                  title="Mark lesson completed"
+                                  aria-label={`Toggle completion for ${lesson.title}`}
                                 >
                                   {lesson.isCompleted
                                     ? <CheckCircle2 className="w-5 h-5 text-emerald-500" />
@@ -458,18 +516,48 @@ export default function CourseDetailPage() {
                             {/* Bundled content row: video + notes/materials + quiz */}
                             {(safeLessonVideoUrl || lesson.content || safeLessonResourceUrl || topicMaterials.length > 0 || quiz) && (
                               <div className="ml-8 space-y-2">
-                                {/* Video link */}
-                                {safeLessonVideoUrl && (
-                                  <a href={safeLessonVideoUrl} target="_blank" rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-2 px-3 py-2 bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold rounded-lg hover:bg-sky-100 transition-colors group/vid">
-                                    <Video className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                                    <span className="truncate max-w-xs">{lesson.videoTitle || 'Watch Video Lecture'}</span>
-                                    {lesson.duration && (
-                                      <span className="text-[10px] font-mono text-sky-600">({lesson.duration})</span>
-                                    )}
-                                    <ExternalLink className="w-3 h-3 text-sky-400 opacity-0 group-hover/vid:opacity-100" />
-                                  </a>
-                                )}
+                                {/* Video lecture player & link */}
+                                {safeLessonVideoUrl && (() => {
+                                  const embedUrl = getEmbedVideoUrl(safeLessonVideoUrl);
+                                  const videoKey = `${mIdx}-${lIdx}`;
+                                  const isWatching = activeVideoKey === videoKey;
+                                  return (
+                                    <div className="space-y-2">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {embedUrl && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setActiveVideoKey(isWatching ? null : videoKey)}
+                                            className="inline-flex items-center gap-2 px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg transition-colors"
+                                          >
+                                            <Play className="w-3.5 h-3.5 shrink-0" />
+                                            <span>{isWatching ? 'Hide Video Player' : `Watch: ${lesson.videoTitle || 'Video Lecture'}`}</span>
+                                          </button>
+                                        )}
+                                        <a href={safeLessonVideoUrl} target="_blank" rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-2 px-3 py-2 bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold rounded-lg hover:bg-sky-100 transition-colors group/vid">
+                                          <Video className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                          <span className="truncate max-w-xs">{lesson.videoTitle || 'Open Video Lecture'}</span>
+                                          {lesson.duration && (
+                                            <span className="text-[10px] font-mono text-sky-600">({lesson.duration})</span>
+                                          )}
+                                          <ExternalLink className="w-3 h-3 text-sky-400" />
+                                        </a>
+                                      </div>
+                                      {embedUrl && isWatching && (
+                                        <div className="aspect-video w-full max-w-2xl rounded-xl overflow-hidden border border-slate-200 bg-slate-950 shadow-sm">
+                                          <iframe
+                                            src={embedUrl}
+                                            title={lesson.videoTitle || lesson.title}
+                                            className="w-full h-full"
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                            allowFullScreen
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
 
                                 {/* Inline topic notes / resource */}
                                 {(lesson.content || safeLessonResourceUrl) && (
@@ -507,12 +595,23 @@ export default function CourseDetailPage() {
                                       {mat.content && (
                                         <p className="text-xs text-slate-600 leading-relaxed">{mat.content}</p>
                                       )}
-                                      {safeMatUrl && (
-                                        <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900">
-                                          <ExternalLink className="w-3 h-3" /> Open Study Material
-                                        </a>
-                                      )}
+                                      <div className="flex flex-wrap items-center gap-3">
+                                        {mat.hasFile && (
+                                          <button
+                                            type="button"
+                                            onClick={() => downloadMaterialFile(mat._id, mat.fileName || 'study-material')}
+                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900"
+                                          >
+                                            <Download className="w-3 h-3" /> Download {mat.fileName || 'File'}
+                                          </button>
+                                        )}
+                                        {safeMatUrl && (
+                                          <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900">
+                                            <ExternalLink className="w-3 h-3" /> Open Study Material
+                                          </a>
+                                        )}
+                                      </div>
                                     </div>
                                   );
                                 })}
@@ -569,12 +668,23 @@ export default function CourseDetailPage() {
                   </div>
                   <h3 className="text-sm font-bold text-slate-900">{mat.title}</h3>
                   {mat.content && <p className="text-xs text-slate-600 leading-relaxed">{mat.content}</p>}
-                  {safeMatUrl && (
-                    <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
-                      <ExternalLink className="w-3.5 h-3.5" /> Open Study Material
-                    </a>
-                  )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    {mat.hasFile && (
+                      <button
+                        type="button"
+                        onClick={() => downloadMaterialFile(mat._id, mat.fileName || 'study-material')}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download {mat.fileName || 'File'}
+                      </button>
+                    )}
+                    {safeMatUrl && (
+                      <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
+                        <ExternalLink className="w-3.5 h-3.5" /> Open Study Material
+                      </a>
+                    )}
+                  </div>
                 </div>
               );
             })}

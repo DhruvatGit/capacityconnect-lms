@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, ClipboardCheck, X } from 'lucide-react';
+import { Search, ClipboardCheck, X, BookOpen } from 'lucide-react';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -122,9 +122,15 @@ export default function CoursesPage({
 
       {/* Course Cards Grid */}
       {loading ? (
-        <LoadingSpinner message="Fetching courses from MongoDB..." />
+        <LoadingSpinner message="Loading your enrolled courses..." />
       ) : courses.length === 0 ? (
-        <EmptyState onSeedDemo={onSeedDemo} />
+        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-12 text-center max-w-lg mx-auto my-4">
+          <BookOpen className="w-8 h-8 text-indigo-400 mx-auto mb-3" />
+          <h3 className="text-sm font-semibold text-slate-900 mb-1">No enrolled courses yet</h3>
+          <p className="text-xs text-slate-500">
+            You are not enrolled in any published courses yet. Ask your organization administrator to enroll you.
+          </p>
+        </div>
       ) : filteredCourses.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-xl p-12 text-center max-w-lg mx-auto my-4">
           <Search className="w-8 h-8 text-slate-300 mx-auto mb-3" />

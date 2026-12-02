@@ -10,7 +10,7 @@ const lessonSchema = new mongoose.Schema({
   resourceUrl: { type: String, default: '' },
   materialType: {
     type: String,
-    enum: ['lecture_notes', 'video', 'slides', 'reference_link', 'reading'],
+    enum: ['lecture_notes', 'video', 'slides', 'reference_link', 'reading', 'document', 'pdf'],
     default: 'lecture_notes',
   },
   quizId: { type: String, default: '' },
@@ -42,17 +42,25 @@ const courseSchema = new mongoose.Schema(
     },
     instructor: {
       type: String,
-      default: 'Prof. Alex Mercer',
+      default: 'Faculty Instructor',
       trim: true,
     },
     instructorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: false,
+      index: true,
     },
+    assignedInstructors: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     organizationId: {
-      type: String,
-      default: 'org-demo-default',
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: [true, 'Organization reference is required'],
       index: true,
     },
     thumbnailUrl: {
@@ -85,6 +93,5 @@ const courseSchema = new mongoose.Schema(
   }
 );
 
-export const Course = mongoose.model('Course', courseSchema);
+export const Course = mongoose.models.Course || mongoose.model('Course', courseSchema);
 export default Course;
-

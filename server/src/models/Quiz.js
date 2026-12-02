@@ -74,24 +74,47 @@ const quizSchema = new mongoose.Schema(
     },
     createdBy: {
       type: String,
-      default: 'Dr. Sarah Mitchell',
+      default: 'Faculty Instructor',
       trim: true,
+    },
+    createdById: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: false,
     },
     isPublished: {
       type: Boolean,
       default: true,
     },
     organizationId: {
-      type: String,
-      default: 'org-demo-default',
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: [true, 'Organization reference is required'],
       index: true,
     },
   },
   { timestamps: true }
 );
 
+const questionResultSchema = new mongoose.Schema(
+  {
+    questionId: { type: String },
+    topic: { type: String, required: true },
+    selectedOptionIndex: { type: Number, default: -1 },
+    correctOptionIndex: { type: Number, required: true },
+    isCorrect: { type: Boolean, required: true },
+  },
+  { _id: false }
+);
+
 const quizAttemptSchema = new mongoose.Schema(
   {
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: [true, 'Organization reference is required'],
+      index: true,
+    },
     quizId: {
       type: String,
       required: true,
@@ -116,12 +139,12 @@ const quizAttemptSchema = new mongoose.Schema(
     },
     learnerId: {
       type: String,
-      default: 'demo-learner-1',
+      required: true,
       index: true,
     },
     learnerName: {
       type: String,
-      default: 'Dhruv Prakash',
+      default: 'Learner',
     },
     score: {
       type: Number,
@@ -139,10 +162,15 @@ const quizAttemptSchema = new mongoose.Schema(
       type: Boolean,
       required: true,
     },
+    questionResults: {
+      type: [questionResultSchema],
+      default: [],
+    },
   },
   { timestamps: true }
 );
 
-export const Quiz = mongoose.model('Quiz', quizSchema);
-export const QuizAttempt = mongoose.model('QuizAttempt', quizAttemptSchema);
+export const Quiz = mongoose.models.Quiz || mongoose.model('Quiz', quizSchema);
+export const QuizAttempt =
+  mongoose.models.QuizAttempt || mongoose.model('QuizAttempt', quizAttemptSchema);
 export default Quiz;

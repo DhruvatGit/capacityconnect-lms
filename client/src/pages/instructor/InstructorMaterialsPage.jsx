@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
   CheckCircle2,
-  AlertCircle,
+  Upload,
+  X,
+  FileText,
 } from 'lucide-react';
 import { getMaterials, createMaterial, deleteMaterial } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
@@ -17,6 +19,7 @@ import {
 export default function InstructorMaterialsPage({ courses = [] }) {
   const [searchParams] = useSearchParams();
   const preselectedCourseId = searchParams.get('courseId') || '';
+  const fileInputRef = useRef(null);
 
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +40,9 @@ export default function InstructorMaterialsPage({ courses = [] }) {
     content: '',
     resourceUrl: '',
     durationMinutes: 15,
+    fileName: '',
+    fileData: '',
+    mimeType: '',
   }));
 
   useEffect(() => {
@@ -77,6 +83,39 @@ export default function InstructorMaterialsPage({ courses = [] }) {
     }
   };
 
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      setError('File size cannot exceed 10 MB.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const isPdf = file.name.toLowerCase().endsWith('.pdf');
+      setForm((prev) => ({
+        ...prev,
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        fileData: String(reader.result || ''),
+        type: isPdf ? 'pdf' : 'document',
+        title: prev.title || file.name.replace(/\.[^/.]+$/, ''),
+      }));
+      setError('');
+    };
+    reader.onerror = () => {
+      setError('Failed to read selected file.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const clearSelectedFile = () => {
+    setForm((prev) => ({ ...prev, fileName: '', fileData: '', mimeType: '' }));
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -106,7 +145,11 @@ export default function InstructorMaterialsPage({ courses = [] }) {
           content: '',
           resourceUrl: '',
           durationMinutes: 15,
+          fileName: '',
+          fileData: '',
+          mimeType: '',
         }));
+        if (fileInputRef.current) fileInputRef.current.value = '';
         await fetchMaterials();
         setTimeout(() => setSuccessMsg(''), 5000);
       }
@@ -143,10 +186,10 @@ export default function InstructorMaterialsPage({ courses = [] }) {
     <div className="space-y-6 animate-fadeIn max-w-6xl mx-auto pb-12">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-          Study Materials & Lectures
+          Study Materials &amp; File Uploads
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Attach lecture notes, videos, slides, and reference links to courses and topics. Learners see these immediately inside the Course Detail view.
+          Upload PDFs/documents, lecture notes, videos, and reference links to your assigned courses. Enrolled learners can read and download these materials inside Course Detail.
         </p>
       </div>
 
@@ -176,7 +219,7 @@ export default function InstructorMaterialsPage({ courses = [] }) {
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 required
               >
-                {courses.length === 0 && <option value="">Loading courses...</option>}
+                {courses.length === 0 && <option value="">No assigned courses</option>}
                 {courses.map((c) => {
                   const cid = extractCourseIdentifier(c);
                   return (
@@ -221,11 +264,49 @@ export default function InstructorMaterialsPage({ courses = [] }) {
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
                   <option value="lecture_notes">Lecture Notes</option>
+                  <option value="pdf">PDF Document</option>
+                  <option value="document">Document</option>
                   <option value="video">Video Lecture</option>
                   <option value="slides">Slides / Deck</option>
                   <option value="reading">Reading</option>
                   <option value="reference_link">Reference Link</option>
                 </select>
+              </div>
+            </div>
+
+            {/* File Upload Input */}
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">
+                Upload PDF or Document (Optional, max 10 MB)
+              </label>
+              <div className="border border-dashed border-slate-300 rounded-xl p-3 bg-slate-50/70">
+                {form.fileName ? (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-emerald-700 truncate">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      {form.fileName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearSelectedFile}
+                      className="text-slate-400 hover:text-rose-600 p-0.5"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-center gap-2 cursor-pointer text-slate-600 hover:text-emerald-700 py-1">
+                    <Upload className="w-4 h-4" />
+                    <span className="font-medium">Choose PDF, DOCX, PPTX, TXT, MD...</span>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.doc,.docx,.txt,.md,.ppt,.pptx,.csv,.png,.jpg,.jpeg"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
               </div>
             </div>
 
@@ -245,7 +326,7 @@ export default function InstructorMaterialsPage({ courses = [] }) {
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Resource URL (Optional)
+                  Resource / Video URL (Optional)
                 </label>
                 <input
                   type="url"
@@ -270,7 +351,7 @@ export default function InstructorMaterialsPage({ courses = [] }) {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || courses.length === 0}
               className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50"
             >
               {submitting ? 'Publishing Material...' : 'Publish Study Material'}
@@ -304,13 +385,11 @@ export default function InstructorMaterialsPage({ courses = [] }) {
           {loading ? (
             <LoadingSpinner message="Loading study materials..." />
           ) : displayedMaterials.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-              <AlertCircle className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-              <p className="text-sm font-semibold text-slate-800">No study materials yet</p>
-              <p className="text-xs text-slate-500 mt-1">Use the form on the left to attach lecture notes or links.</p>
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-xs text-slate-500">
+              No study materials uploaded for this selection yet.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-4">
               {displayedMaterials.map((mat) => (
                 <StudyMaterialCard
                   key={mat._id || mat.id}
