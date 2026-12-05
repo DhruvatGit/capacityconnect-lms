@@ -62,9 +62,18 @@ const emptyQuestion = () => ({
   explanation: '',
 });
 
-function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, onSaveLesson, onDeleteLesson }) {
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ ...lesson });
+function TopicBundleEditor({
+  lesson,
+  defaultEditing = false,
+  courseIdentifier,
+  quizzes,
+  onQuizCreated,
+  onSaveLesson,
+  onDeleteLesson,
+  onCancelNew,
+}) {
+  const [editing, setEditing] = useState(defaultEditing);
+  const [form, setForm] = useState({ ...emptyLesson(), ...lesson });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
   const [showQuizBuilder, setShowQuizBuilder] = useState(false);
@@ -75,6 +84,12 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
     passingScore: 70,
     questions: [emptyQuestion()],
   });
+
+  useEffect(() => {
+    if (!editing) {
+      setForm({ ...emptyLesson(), ...lesson });
+    }
+  }, [lesson, editing]);
 
   const activeQuizId = editing ? form.quizId : lesson.quizId;
   const activeTopic = editing ? form.topic : lesson.topic;
@@ -138,25 +153,45 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
   };
 
   const handleSave = async () => {
-    if (!form.title.trim()) { setErr('Lesson title is required'); return; }
+    const trimmedTitle = (form.title || '').trim();
+    if (!trimmedTitle) { setErr('Lesson title is required'); return; }
     setSaving(true);
     setErr('');
     try {
-      await onSaveLesson(form);
-      setEditing(false);
+      await onSaveLesson({
+        ...form,
+        title: trimmedTitle,
+        topic: (form.topic || '').trim() || 'General',
+        duration: (form.duration || '').trim() || '15 mins',
+      });
+      if (!onCancelNew) {
+        setEditing(false);
+      }
     } catch (e) {
-      setErr(e.message || 'Failed to save lesson');
+      setErr(e?.response?.data?.message || e.message || 'Failed to save lesson');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleCancelEdit = () => {
+    setErr('');
+    if (onCancelNew) {
+      onCancelNew();
+      return;
+    }
+    setEditing(false);
+    setForm({ ...emptyLesson(), ...lesson });
   };
 
   if (editing) {
     return (
       <div className="border border-emerald-300 bg-emerald-50/40 rounded-xl p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-emerald-800">Edit Topic: {form.title || 'New Lesson'}</span>
-          <button onClick={() => { setEditing(false); setForm({ ...lesson }); }} className="p-1 text-slate-400 hover:text-slate-600">
+          <span className="text-xs font-bold text-emerald-800">
+            {onCancelNew ? 'New Topic' : `Edit Topic: ${form.title || 'New Lesson'}`}
+          </span>
+          <button type="button" onClick={handleCancelEdit} className="p-1 text-slate-400 hover:text-slate-600">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -166,8 +201,9 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
           <div className="sm:col-span-2">
             <label className="font-semibold text-slate-700 block mb-1">Lesson / Topic Title *</label>
             <input
+              autoFocus={Boolean(onCancelNew)}
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              value={form.title}
+              value={form.title ?? ''}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               placeholder="e.g. HTTP Request & Response Anatomy"
             />
@@ -176,7 +212,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <label className="font-semibold text-slate-700 block mb-1">Topic Tag</label>
             <input
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              value={form.topic}
+              value={form.topic ?? ''}
               onChange={(e) => setForm({ ...form, topic: e.target.value })}
               placeholder="e.g. Networking"
             />
@@ -185,7 +221,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <label className="font-semibold text-slate-700 block mb-1">Duration</label>
             <input
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              value={form.duration}
+              value={form.duration ?? ''}
               onChange={(e) => setForm({ ...form, duration: e.target.value })}
               placeholder="e.g. 20 mins"
             />
@@ -199,7 +235,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <label className="font-semibold text-slate-700 block mb-1">Video Title</label>
             <input
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400"
-              value={form.videoTitle}
+              value={form.videoTitle ?? ''}
               onChange={(e) => setForm({ ...form, videoTitle: e.target.value })}
               placeholder="e.g. Video Lecture: HTTP Deep Dive"
             />
@@ -209,7 +245,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <input
               type="url"
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400"
-              value={form.videoUrl}
+              value={form.videoUrl ?? ''}
               onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
               placeholder="https://youtube.com/watch?v=..."
             />
@@ -223,7 +259,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <label className="font-semibold text-slate-700 block mb-1">Material Type</label>
             <select
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
-              value={form.materialType}
+              value={form.materialType ?? 'lecture_notes'}
               onChange={(e) => setForm({ ...form, materialType: e.target.value })}
             >
               {MAT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -234,7 +270,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <textarea
               rows="3"
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
-              value={form.content}
+              value={form.content ?? ''}
               onChange={(e) => setForm({ ...form, content: e.target.value })}
               placeholder="Key takeaways, lecture notes, or study instructions..."
             />
@@ -244,7 +280,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             <input
               type="url"
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
-              value={form.resourceUrl}
+              value={form.resourceUrl ?? ''}
               onChange={(e) => setForm({ ...form, resourceUrl: e.target.value })}
               placeholder="https://docs.example.com/..."
             />
@@ -406,6 +442,7 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
 
         <div className="flex items-center gap-3 pt-1">
           <button
+            type="button"
             onClick={handleSave}
             disabled={saving}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
@@ -414,17 +451,21 @@ function TopicBundleEditor({ lesson, courseIdentifier, quizzes, onQuizCreated, o
             {saving ? 'Saving...' : 'Save Lesson'}
           </button>
           <button
-            onClick={() => { setEditing(false); setForm({ ...lesson }); }}
+            type="button"
+            onClick={handleCancelEdit}
             className="px-3 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
           >
             Cancel
           </button>
-          <button
-            onClick={onDeleteLesson}
-            className="ml-auto inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Delete
-          </button>
+          {!onCancelNew && onDeleteLesson && (
+            <button
+              type="button"
+              onClick={onDeleteLesson}
+              className="ml-auto inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete
+            </button>
+          )}
         </div>
       </div>
     );
@@ -520,6 +561,7 @@ function AddModulePanel({ courseId, courseIdentifier, courseTitle, onAdded }) {
   if (!open) {
     return (
       <button
+        type="button"
         onClick={() => setOpen(true)}
         className="w-full py-3 border-2 border-dashed border-slate-200 hover:border-emerald-400 text-xs font-semibold text-slate-500 hover:text-emerald-700 rounded-xl transition-colors flex items-center justify-center gap-2"
       >
@@ -541,11 +583,11 @@ function AddModulePanel({ courseId, courseIdentifier, courseTitle, onAdded }) {
         onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
       />
       <div className="flex gap-2">
-        <button onClick={handleAdd} disabled={saving}
+        <button type="button" onClick={handleAdd} disabled={saving}
           className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50">
           {saving ? 'Adding...' : 'Add Module'}
         </button>
-        <button onClick={() => { setOpen(false); setModuleTitle(''); }}
+        <button type="button" onClick={() => { setOpen(false); setModuleTitle(''); setErr(''); }}
           className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg">
           Cancel
         </button>
@@ -563,6 +605,7 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
   const [enrollments, setEnrollments] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [openModules, setOpenModules] = useState({});
+  const [addingLessonModuleIdx, setAddingLessonModuleIdx] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
 
@@ -604,51 +647,99 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
     setSaveMsg('');
     try {
       const res = await updateCourse(id, { modules: newModules });
-      if (res?.success) {
-        setCourse((prev) => ({ ...prev, modules: res.data?.modules || newModules }));
-        setSaveMsg('Saved');
-        setTimeout(() => setSaveMsg(''), 2000);
+      if (!res?.success) {
+        throw new Error(res?.message || 'Failed to save changes');
       }
+      setCourse((prev) => ({
+        ...prev,
+        ...(res.data || {}),
+        modules: res.data?.modules || newModules,
+      }));
+      setSaveMsg('Saved');
+      setTimeout(() => setSaveMsg(''), 2000);
+      return res;
     } catch (e) {
-      setSaveMsg('Error saving');
+      const msg = e?.response?.data?.message || e.message || 'Error saving';
+      setSaveMsg(msg);
+      throw new Error(msg);
     } finally {
       setSaving(false);
     }
   };
 
   const handleUpdateLesson = (mIdx, lIdx, updatedLesson) => {
-    const newModules = course.modules.map((m, mi) =>
+    const newModules = (course.modules || []).map((m, mi) =>
       mi !== mIdx ? m : {
         ...m,
-        lessons: m.lessons.map((l, li) => (li === lIdx ? { ...l, ...updatedLesson } : l)),
+        lessons: (m.lessons || []).map((l, li) => (li === lIdx ? { ...l, ...updatedLesson } : l)),
       }
     );
     return persistModules(newModules);
   };
 
   const handleDeleteLesson = (mIdx, lIdx) => {
-    const newModules = course.modules.map((m, mi) =>
-      mi !== mIdx ? m : { ...m, lessons: m.lessons.filter((_, li) => li !== lIdx) }
+    const newModules = (course.modules || []).map((m, mi) =>
+      mi !== mIdx ? m : { ...m, lessons: (m.lessons || []).filter((_, li) => li !== lIdx) }
     );
     return persistModules(newModules);
   };
 
-  const handleAddLesson = (mIdx) => {
-    const newModules = course.modules.map((m, mi) =>
-      mi !== mIdx ? m : { ...m, lessons: [...(m.lessons || []), emptyLesson()] }
+  const handleAddLesson = async (mIdx, newLesson) => {
+    const newModules = (course.modules || []).map((m, mi) =>
+      mi !== mIdx ? m : { ...m, lessons: [...(m.lessons || []), newLesson] }
     );
-    return persistModules(newModules);
+    await persistModules(newModules);
+    setAddingLessonModuleIdx(null);
   };
 
   const handleAddModule = async (title) => {
+    const newIdx = (course.modules || []).length;
     const newMod = {
-      title,
-      order: (course.modules || []).length + 1,
-      lessons: [emptyLesson()],
+      title: title.trim(),
+      order: newIdx + 1,
+      lessons: [],
     };
     const newModules = [...(course.modules || []), newMod];
     await persistModules(newModules);
-    setOpenModules((prev) => ({ ...prev, [(course.modules || []).length]: true }));
+    setOpenModules((prev) => ({ ...prev, [newIdx]: true }));
+    setAddingLessonModuleIdx(newIdx);
+  };
+
+  const handleDeleteModule = async (mIdx) => {
+    const targetMod = (course.modules || [])[mIdx];
+    if (!targetMod) return;
+
+    const lessonCount = (targetMod.lessons || []).length;
+    const confirmText =
+      lessonCount > 0
+        ? `Delete "${targetMod.title}" and its ${lessonCount} topic${lessonCount !== 1 ? 's' : ''}? This cannot be undone.`
+        : `Delete module "${targetMod.title}"? This cannot be undone.`;
+
+    if (!window.confirm(confirmText)) return;
+
+    const newModules = (course.modules || [])
+      .filter((_, mi) => mi !== mIdx)
+      .map((m, idx) => ({ ...m, order: idx + 1 }));
+
+    try {
+      await persistModules(newModules);
+      setOpenModules((prev) => {
+        const next = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          const idx = Number(k);
+          if (idx < mIdx) next[idx] = v;
+          else if (idx > mIdx) next[idx - 1] = v;
+        });
+        return next;
+      });
+      setAddingLessonModuleIdx((prev) => {
+        if (prev === null) return null;
+        if (prev === mIdx) return null;
+        return prev > mIdx ? prev - 1 : prev;
+      });
+    } catch {
+      // Error feedback is already displayed via persistModules / saveMsg
+    }
   };
 
   const toggleModule = (idx) => setOpenModules((prev) => ({ ...prev, [idx]: !prev[idx] }));
@@ -669,6 +760,12 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
   const { title, description, category, instructor, level, duration, modules = [] } = course;
   const courseIdentifier = extractCourseIdentifier(course) || id;
   const totalLessons = modules.reduce((acc, m) => acc + (m.lessons ? m.lessons.length : 0), 0);
+  const lessonVideoUrls = new Set(
+    modules.flatMap((m) => (m.lessons || []).map((l) => l.videoUrl).filter(Boolean))
+  );
+  const totalVideos =
+    lessonVideoUrls.size +
+    materials.filter((m) => m.type === 'video' && (!m.resourceUrl || !lessonVideoUrls.has(m.resourceUrl))).length;
 
   return (
     <div className="space-y-8 animate-fadeIn max-w-6xl mx-auto pb-12">
@@ -768,7 +865,13 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
               <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">Videos</span>
               <span className="text-xl font-bold text-slate-900 flex items-center gap-1.5 mt-1">
                 <Video className="w-4 h-4 text-slate-400" />
-                {modules.reduce((a, m) => a + (m.lessons || []).filter((l) => l.videoUrl).length, 0)}
+                {totalVideos}
+              </span>
+            </div>
+            <div className="col-span-2 p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Study Materials</span>
+              <span className="text-lg font-bold text-emerald-700 flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-emerald-500" /> {materials.length}
               </span>
             </div>
           </div>
@@ -805,24 +908,45 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
 
               return (
                 <div key={module._id || mIdx} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => toggleModule(mIdx)}
-                    className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">{module.title}</h3>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {moduleLessons.length} topic{moduleLessons.length !== 1 ? 's' : ''} ·{' '}
-                          {moduleLessons.filter((l) => l.videoUrl).length} videos ·{' '}
-                          {moduleLessons.filter((l) => quizzes.find((q) => q._id === l.quizId || q.topic === l.topic)).length} quizzes
-                        </p>
+                  <div className="flex items-center justify-between hover:bg-slate-50/70 transition-colors pr-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleModule(mIdx)}
+                      className="flex-1 px-5 py-4 flex items-center justify-between text-left"
+                    >
+                      <div className="flex items-center gap-3">
+                        {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">{module.title}</h3>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {moduleLessons.length} topic{moduleLessons.length !== 1 ? 's' : ''} ·{' '}
+                            {moduleLessons.filter((l) => l.videoUrl).length} videos ·{' '}
+                            {moduleLessons.filter((l) =>
+                              quizzes.some(
+                                (q) =>
+                                  (l.quizId && String(q._id) === String(l.quizId)) ||
+                                  (l.topic && q.topic && q.topic.toLowerCase() === l.topic.toLowerCase())
+                              )
+                            ).length} quizzes
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <span className="text-xs font-mono font-medium text-slate-400">Module {mIdx + 1}</span>
-                  </button>
+                      <span className="text-xs font-mono font-medium text-slate-400">Module {mIdx + 1}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteModule(mIdx);
+                      }}
+                      className="ml-2 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
+                      title={`Delete ${module.title}`}
+                      aria-label={`Delete ${module.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
                   {isOpen && (
                     <div className="px-4 pb-4 pt-1 space-y-2.5 border-t border-slate-100">
@@ -837,12 +961,26 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
                           onDeleteLesson={() => handleDeleteLesson(mIdx, lIdx)}
                         />
                       ))}
-                      <button
-                        onClick={() => handleAddLesson(mIdx)}
-                        className="w-full py-2.5 border border-dashed border-slate-200 hover:border-emerald-400 text-[11px] font-semibold text-slate-400 hover:text-emerald-700 rounded-lg transition-colors flex items-center justify-center gap-1.5"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> Add Topic to this Module
-                      </button>
+                      {addingLessonModuleIdx === mIdx ? (
+                        <TopicBundleEditor
+                          key={`new-lesson-${mIdx}`}
+                          lesson={emptyLesson()}
+                          defaultEditing
+                          courseIdentifier={courseIdentifier}
+                          quizzes={quizzes}
+                          onQuizCreated={(created) => setQuizzes((prev) => [created, ...prev])}
+                          onSaveLesson={(newLesson) => handleAddLesson(mIdx, newLesson)}
+                          onCancelNew={() => setAddingLessonModuleIdx(null)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setAddingLessonModuleIdx(mIdx)}
+                          className="w-full py-2.5 border border-dashed border-slate-200 hover:border-emerald-400 text-[11px] font-semibold text-slate-400 hover:text-emerald-700 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Topic to this Module
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

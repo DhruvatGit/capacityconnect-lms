@@ -14,7 +14,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { getAdminAnalytics } from '../../services/api';
+import { getAdminAnalytics, getMaterials, getQuizzes } from '../../services/api';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -31,13 +31,23 @@ export default function AdminDashboardPage({
 }) {
   const { user } = useAuth();
   const [adminStats, setAdminStats] = useState(null);
+  const [materialsList, setMaterialsList] = useState([]);
+  const [quizzesList, setQuizzesList] = useState([]);
 
   useEffect(() => {
-    getAdminAnalytics()
-      .then((res) => {
-        if (res?.success) setAdminStats(res.data);
-      })
-      .catch(() => {});
+    Promise.allSettled([getAdminAnalytics(), getMaterials(), getQuizzes()]).then(
+      ([statsRes, matRes, quizRes]) => {
+        if (statsRes.status === 'fulfilled' && statsRes.value?.success) {
+          setAdminStats(statsRes.value.data);
+        }
+        if (matRes.status === 'fulfilled' && matRes.value?.success) {
+          setMaterialsList(matRes.value.data || []);
+        }
+        if (quizRes.status === 'fulfilled' && quizRes.value?.success) {
+          setQuizzesList(quizRes.value.data || []);
+        }
+      }
+    );
   }, [courses.length]);
 
   const usersSummary = adminStats?.users || {};
@@ -237,16 +247,27 @@ export default function AdminDashboardPage({
         {!loading && error && <ErrorBanner message={error} onRetry={onRetry} />}
         {!loading && !error && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {courses.slice(0, 6).map((course) => (
-              <CourseCard
-                key={course._id || course.id}
-                course={course}
-                instructorMode
-                detailPath={`/instructor/courses/${course._id || course.id}`}
-                onDeleteCourse={onDeleteCourse}
-                onEditCourse={onEditCourse}
-              />
-            ))}
+            {courses.slice(0, 6).map((course) => {
+              const cid = String(course._id || course.id);
+              const courseMaterialsCount = materialsList.filter(
+                (m) => String(m.courseId?._id || m.courseId) === cid
+              ).length;
+              const courseQuizzesCount = quizzesList.filter(
+                (q) => String(q.courseId?._id || q.courseId) === cid
+              ).length;
+              return (
+                <CourseCard
+                  key={cid}
+                  course={course}
+                  instructorMode
+                  detailPath={`/instructor/courses/${cid}`}
+                  onDeleteCourse={onDeleteCourse}
+                  onEditCourse={onEditCourse}
+                  materialsCount={courseMaterialsCount}
+                  quizzesCount={courseQuizzesCount}
+                />
+              );
+            })}
           </div>
         )}
       </div>

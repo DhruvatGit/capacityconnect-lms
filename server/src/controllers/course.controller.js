@@ -419,7 +419,68 @@ export const updateCourse = async (req, res, next) => {
     if (duration !== undefined) updateFields.duration = duration;
     if (thumbnailUrl !== undefined) updateFields.thumbnailUrl = thumbnailUrl;
     if (isPublished !== undefined) updateFields.isPublished = Boolean(isPublished);
-    if (modules !== undefined && Array.isArray(modules)) updateFields.modules = modules;
+    if (modules !== undefined) {
+      if (!Array.isArray(modules)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Course modules must be an array',
+        });
+      }
+
+      const sanitizedModules = [];
+      for (let mIdx = 0; mIdx < modules.length; mIdx++) {
+        const mod = modules[mIdx] || {};
+        const modTitle = typeof mod.title === 'string' ? mod.title.trim() : '';
+        if (!modTitle) {
+          return res.status(400).json({
+            success: false,
+            message: `Module ${mIdx + 1} title is required`,
+          });
+        }
+
+        const rawLessons = Array.isArray(mod.lessons) ? mod.lessons : [];
+        const sanitizedLessons = [];
+        for (let lIdx = 0; lIdx < rawLessons.length; lIdx++) {
+          const l = rawLessons[lIdx] || {};
+          const lessonTitle = typeof l.title === 'string' ? l.title.trim() : '';
+          if (!lessonTitle) {
+            return res.status(400).json({
+              success: false,
+              message: `Lesson/Topic title is required in "${modTitle}" (item ${lIdx + 1})`,
+            });
+          }
+
+          const lessonEntry = {
+            title: lessonTitle,
+            duration: typeof l.duration === 'string' && l.duration.trim() ? l.duration.trim() : '15 mins',
+            content: typeof l.content === 'string' ? l.content : '',
+            videoUrl: typeof l.videoUrl === 'string' ? l.videoUrl.trim() : '',
+            videoTitle: typeof l.videoTitle === 'string' ? l.videoTitle.trim() : '',
+            topic: typeof l.topic === 'string' && l.topic.trim() ? l.topic.trim() : 'General',
+            resourceUrl: typeof l.resourceUrl === 'string' ? l.resourceUrl.trim() : '',
+            materialType: l.materialType || 'lecture_notes',
+            quizId: typeof l.quizId === 'string' ? l.quizId : '',
+            isCompleted: Boolean(l.isCompleted),
+          };
+          if (l._id && mongoose.Types.ObjectId.isValid(l._id)) {
+            lessonEntry._id = l._id;
+          }
+          sanitizedLessons.push(lessonEntry);
+        }
+
+        const moduleEntry = {
+          title: modTitle,
+          order: Number.isFinite(Number(mod.order)) ? Number(mod.order) : mIdx + 1,
+          lessons: sanitizedLessons,
+        };
+        if (mod._id && mongoose.Types.ObjectId.isValid(mod._id)) {
+          moduleEntry._id = mod._id;
+        }
+        sanitizedModules.push(moduleEntry);
+      }
+
+      updateFields.modules = sanitizedModules;
+    }
 
     if (req.user.role === 'admin' && instructorId !== undefined) {
       if (!instructorId) {

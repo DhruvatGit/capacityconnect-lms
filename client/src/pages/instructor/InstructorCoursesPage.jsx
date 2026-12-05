@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, X, ClipboardCheck } from 'lucide-react';
+import { getMaterials, getQuizzes } from '../../services/api';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -18,6 +19,19 @@ export default function InstructorCoursesPage({
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [materialsList, setMaterialsList] = useState([]);
+  const [quizzesList, setQuizzesList] = useState([]);
+
+  useEffect(() => {
+    Promise.allSettled([getMaterials(), getQuizzes()]).then(([matRes, quizRes]) => {
+      if (matRes.status === 'fulfilled' && matRes.value?.success) {
+        setMaterialsList(matRes.value.data || []);
+      }
+      if (quizRes.status === 'fulfilled' && quizRes.value?.success) {
+        setQuizzesList(quizRes.value.data || []);
+      }
+    });
+  }, [courses.length]);
 
   const categories = [
     'All',
@@ -114,16 +128,27 @@ export default function InstructorCoursesPage({
         <EmptyState onAddCourse={onOpenCreateModal} onSeedDemo={onSeedDemo} />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredCourses.map((course) => (
-            <CourseCard
-              key={course._id || course.id}
-              course={course}
-              onDeleteCourse={onDeleteCourse}
-              onEditCourse={onEditCourse}
-              detailPath={`/instructor/courses/${course._id || course.id}`}
-              instructorMode
-            />
-          ))}
+          {filteredCourses.map((course) => {
+            const cid = String(course._id || course.id);
+            const courseMaterialsCount = materialsList.filter(
+              (m) => String(m.courseId?._id || m.courseId) === cid
+            ).length;
+            const courseQuizzesCount = quizzesList.filter(
+              (q) => String(q.courseId?._id || q.courseId) === cid
+            ).length;
+            return (
+              <CourseCard
+                key={cid}
+                course={course}
+                onDeleteCourse={onDeleteCourse}
+                onEditCourse={onEditCourse}
+                detailPath={`/instructor/courses/${cid}`}
+                instructorMode
+                materialsCount={courseMaterialsCount}
+                quizzesCount={courseQuizzesCount}
+              />
+            );
+          })}
         </div>
       )}
     </div>

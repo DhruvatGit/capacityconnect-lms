@@ -25,8 +25,8 @@ export default function InstructorDashboardPage({
   onDeleteCourse,
   onEditCourse,
 }) {
-  const [materialsCount, setMaterialsCount] = useState(0);
-  const [quizzesCount, setQuizzesCount] = useState(0);
+  const [materialsList, setMaterialsList] = useState([]);
+  const [quizzesList, setQuizzesList] = useState([]);
   const [cohortData, setCohortData] = useState(null);
 
   useEffect(() => {
@@ -36,17 +36,19 @@ export default function InstructorDashboardPage({
       getInstructorAnalytics(),
     ]).then(([matRes, quizRes, instRes]) => {
       if (matRes.status === 'fulfilled' && matRes.value?.success) {
-        setMaterialsCount(matRes.value.count || (matRes.value.data || []).length);
+        setMaterialsList(matRes.value.data || []);
       }
       if (quizRes.status === 'fulfilled' && quizRes.value?.success) {
-        setQuizzesCount(quizRes.value.count || (quizRes.value.data || []).length);
+        setQuizzesList(quizRes.value.data || []);
       }
       if (instRes.status === 'fulfilled' && instRes.value?.success) {
         setCohortData(instRes.value.data);
       }
     });
-  }, []);
+  }, [courses.length]);
 
+  const materialsCount = materialsList.length;
+  const quizzesCount = quizzesList.length;
   const cohortSummary = cohortData?.cohortSummary;
 
   return (
@@ -189,18 +191,27 @@ export default function InstructorDashboardPage({
           <LoadingSpinner message="Loading instructor courses..." />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {courses.slice(0, 3).map((course) => (
-              <CourseCard
-                key={course._id || course.id}
-                course={course}
-                onDeleteCourse={onDeleteCourse}
-                onEditCourse={onEditCourse}
-                detailPath={`/instructor/courses/${course._id || course.id}`}
-                instructorMode
-                materialsCount={materialsCount}
-                quizzesCount={quizzesCount}
-              />
-            ))}
+            {courses.slice(0, 3).map((course) => {
+              const cid = String(course._id || course.id);
+              const courseMaterialsCount = materialsList.filter(
+                (m) => String(m.courseId?._id || m.courseId) === cid
+              ).length;
+              const courseQuizzesCount = quizzesList.filter(
+                (q) => String(q.courseId?._id || q.courseId) === cid
+              ).length;
+              return (
+                <CourseCard
+                  key={cid}
+                  course={course}
+                  onDeleteCourse={onDeleteCourse}
+                  onEditCourse={onEditCourse}
+                  detailPath={`/instructor/courses/${cid}`}
+                  instructorMode
+                  materialsCount={courseMaterialsCount}
+                  quizzesCount={courseQuizzesCount}
+                />
+              );
+            })}
           </div>
         )}
       </div>

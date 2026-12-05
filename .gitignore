@@ -17,6 +17,9 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 
+# Database backup snapshots
+server/backups/
+
 # OS & Editor files
 .DS_Store
 .vscode/
