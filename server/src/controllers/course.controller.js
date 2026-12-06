@@ -5,14 +5,105 @@ import Enrollment from '../models/Enrollment.js';
 import { computeCourseLessonStats } from './enrollment.controller.js';
 import { seedCourses } from '../seeds/seedCourses.js';
 
-export function isInstructorAssignedToCourse(course, userId) {
-  if (!course || !userId) return false;
-  const uid = String(userId);
-  if (course.instructorId && String(course.instructorId) === uid) return true;
-  if (Array.isArray(course.assignedInstructors)) {
+export function isInstructorAssignedToCourse(course, userId, userEmail = '') {
+  if (!course || (!userId && !userEmail)) return false;
+  const uid = userId ? String(userId) : '';
+  const cleanEmail = typeof userEmail === 'string' ? userEmail.trim().toLowerCase() : '';
+
+  const rawInstructorId = course.instructorId?._id || course.instructorId;
+  if (rawInstructorId) {
+    return Boolean(uid && String(rawInstructorId) === uid);
+  }
+
+  if (cleanEmail && course.instructorEmail) {
+    return String(course.instructorEmail).trim().toLowerCase() === cleanEmail;
+  }
+
+  if (uid && Array.isArray(course.assignedInstructors)) {
     return course.assignedInstructors.some((id) => String(id) === uid);
   }
   return false;
+}
+
+export function buildInstructorOwnershipFilter(
+  userId,
+  userEmail = '',
+  { includeLegacyAssigned = false } = {}
+) {
+  const userObjId =
+    userId && mongoose.Types.ObjectId.isValid(userId)
+      ? new mongoose.Types.ObjectId(userId)
+      : null;
+  const cleanEmail = typeof userEmail === 'string' ? userEmail.trim().toLowerCase() : '';
+
+  const ownerConditions = [];
+  if (userObjId) {
+    ownerConditions.push({ instructorId: userObjId });
+  }
+  if (cleanEmail) {
+    ownerConditions.push({
+      $and: [
+        { instructorEmail: cleanEmail },
+        {
+          $or: [
+            ...(userObjId ? [{ instructorId: userObjId }] : []),
+            { instructorId: null },
+            { instructorId: { $exists: false } },
+          ],
+        },
+      ],
+    });
+  }
+  if (includeLegacyAssigned && userObjId) {
+    ownerConditions.push(
+      { instructorId: null, assignedInstructors: userObjId },
+      { instructorId: { $exists: false }, assignedInstructors: userObjId }
+    );
+  }
+
+  if (ownerConditions.length === 0) {
+    return { _id: null };
+  }
+  return ownerConditions.length === 1 ? ownerConditions[0] : { $or: ownerConditions };
+}
+
+function appendCondition(filter, condition) {
+  if (!condition) return;
+  if (!filter.$and) {
+    filter.$and = [];
+  }
+  if (filter.$or) {
+    filter.$and.push({ $or: filter.$or });
+    delete filter.$or;
+  }
+  filter.$and.push(condition);
+}
+
+async function fetchEnrichedCourses(filter, orgId) {
+  const courses = await Course.find(filter)
+    .populate('instructorId', 'name email role')
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const courseIds = courses.map((c) => c._id);
+  const enrollments = await Enrollment.find({
+    organizationId: orgId,
+    courseId: { $in: courseIds },
+  })
+    .select('courseId learnerId')
+    .lean();
+
+  const countMap = new Map();
+  for (const enr of enrollments) {
+    const cid = String(enr.courseId);
+    countMap.set(cid, (countMap.get(cid) || 0) + 1);
+  }
+
+  return courses.map((c) => ({
+    ...c,
+    instructorEmail: c.instructorEmail || c.instructorId?.email || '',
+    enrolledCount: countMap.get(String(c._id)) || 0,
+  }));
 }
 
 /**
@@ -45,15 +136,27 @@ export const resolveCourseIdentifiers = async (rawCourseId, organizationId = nul
 /**
  * GET /api/courses
  * Strictly organization-scoped:
- * - Admin: all courses in their organization (with enrollment count & assigned instructors)
- * - Instructor: courses in their organization assigned to them
+ * - Admin: all courses in their organization (or filtered by ?mine=true, ?instructorId, ?instructorEmail)
+ * - Instructor: courses in their organization owned by them
  * - Learner: published courses in their organization in which they are enrolled (with live lesson progress)
  */
 export const getCourses = async (req, res, next) => {
   try {
-    const { category, search } = req.query;
+    const {
+      category,
+      search,
+      mine,
+      own,
+      ownerOnly,
+      instructorId,
+      userId,
+      instructorEmail,
+    } = req.query;
     const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
     const userObjId = new mongoose.Types.ObjectId(req.user.userId);
+    const wantsOwnCourses = ['true', '1', 'yes'].includes(
+      String(mine || own || ownerOnly || '').toLowerCase()
+    );
 
     const filter = { organizationId: orgId };
 
@@ -104,40 +207,78 @@ export const getCourses = async (req, res, next) => {
     }
 
     if (req.user.role === 'instructor') {
-      const assignmentCondition = {
-        $or: [{ instructorId: userObjId }, { assignedInstructors: userObjId }],
-      };
-      if (filter.$or) {
-        filter.$and = [{ $or: filter.$or }, assignmentCondition];
-        delete filter.$or;
+      const ownershipCondition = buildInstructorOwnershipFilter(
+        req.user.userId,
+        req.user.email,
+        { includeLegacyAssigned: !wantsOwnCourses }
+      );
+      appendCondition(filter, ownershipCondition);
+    } else if (req.user.role === 'admin') {
+      if (wantsOwnCourses) {
+        appendCondition(
+          filter,
+          buildInstructorOwnershipFilter(req.user.userId, req.user.email)
+        );
       } else {
-        Object.assign(filter, assignmentCondition);
+        const targetInstructorId = instructorId || userId;
+        const targetInstructorEmail =
+          typeof instructorEmail === 'string' ? instructorEmail.trim().toLowerCase() : '';
+
+        if (targetInstructorId && !mongoose.Types.ObjectId.isValid(targetInstructorId)) {
+          return res.status(400).json({ success: false, message: 'Invalid instructorId' });
+        }
+
+        if (targetInstructorId || targetInstructorEmail) {
+          appendCondition(
+            filter,
+            buildInstructorOwnershipFilter(targetInstructorId, targetInstructorEmail)
+          );
+        }
       }
     }
 
-    const courses = await Course.find(filter)
-      .populate('instructorId', 'name email role')
-      .sort({ createdAt: -1 })
-      .lean();
+    const enriched = await fetchEnrichedCourses(filter, orgId);
 
-    const courseIds = courses.map((c) => c._id);
-    const enrollments = await Enrollment.find({
-      organizationId: orgId,
-      courseId: { $in: courseIds },
-    })
-      .select('courseId learnerId')
-      .lean();
+    return res.status(200).json({
+      success: true,
+      count: enriched.length,
+      data: enriched,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
-    const countMap = new Map();
-    for (const enr of enrollments) {
-      const cid = String(enr.courseId);
-      countMap.set(cid, (countMap.get(cid) || 0) + 1);
+/**
+ * GET /api/courses/my-courses
+ * Returns courses strictly owned by the authenticated instructor (or admin).
+ */
+export const getMyCourses = async (req, res, next) => {
+  try {
+    const { category, search } = req.query;
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const filter = { organizationId: orgId };
+
+    if (category && category !== 'All') {
+      filter.category = category;
     }
 
-    const enriched = courses.map((c) => ({
-      ...c,
-      enrolledCount: countMap.get(String(c._id)) || 0,
-    }));
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } },
+        { instructor: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    appendCondition(
+      filter,
+      buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+        includeLegacyAssigned: false,
+      })
+    );
+
+    const enriched = await fetchEnrichedCourses(filter, orgId);
 
     return res.status(200).json({
       success: true,
@@ -175,7 +316,10 @@ export const getCourseById = async (req, res, next) => {
       });
     }
 
-    if (req.user.role === 'instructor' && !isInstructorAssignedToCourse(course, req.user.userId)) {
+    if (
+      req.user.role === 'instructor' &&
+      !isInstructorAssignedToCourse(course, req.user.userId, req.user.email)
+    ) {
       return res.status(403).json({
         success: false,
         message: 'Access denied. You are not assigned to manage this course.',
@@ -248,6 +392,7 @@ export const createCourse = async (req, res, next) => {
       category = 'Engineering',
       instructor,
       instructorId,
+      instructorEmail,
       level = 'Beginner',
       duration = '4 weeks',
       thumbnailUrl,
@@ -272,11 +417,13 @@ export const createCourse = async (req, res, next) => {
     const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
     let resolvedInstructorId = null;
     let resolvedInstructorName = (instructor && instructor.trim()) || req.user.name;
+    let resolvedInstructorEmail = '';
     let assignedInstructors = [];
 
     if (req.user.role === 'instructor') {
       resolvedInstructorId = new mongoose.Types.ObjectId(req.user.userId);
       resolvedInstructorName = req.user.name;
+      resolvedInstructorEmail = (req.user.email || '').trim().toLowerCase();
       assignedInstructors = [resolvedInstructorId];
     } else if (req.user.role === 'admin' && instructorId) {
       if (!mongoose.Types.ObjectId.isValid(instructorId)) {
@@ -296,6 +443,29 @@ export const createCourse = async (req, res, next) => {
       }
       resolvedInstructorId = targetUser._id;
       resolvedInstructorName = targetUser.name;
+      resolvedInstructorEmail = (targetUser.email || '').trim().toLowerCase();
+      assignedInstructors = [targetUser._id];
+    } else if (
+      req.user.role === 'admin' &&
+      typeof instructorEmail === 'string' &&
+      instructorEmail.trim()
+    ) {
+      const cleanEmail = instructorEmail.trim().toLowerCase();
+      const targetUser = await User.findOne({
+        email: cleanEmail,
+        organizationId: orgId,
+        role: { $in: ['instructor', 'admin'] },
+        isActive: { $ne: false },
+      });
+      if (!targetUser) {
+        return res.status(404).json({
+          success: false,
+          message: 'Assigned instructor not found or inactive in your organization',
+        });
+      }
+      resolvedInstructorId = targetUser._id;
+      resolvedInstructorName = targetUser.name;
+      resolvedInstructorEmail = (targetUser.email || cleanEmail).trim().toLowerCase();
       assignedInstructors = [targetUser._id];
     }
 
@@ -323,6 +493,7 @@ export const createCourse = async (req, res, next) => {
       category: String(category).trim() || 'Engineering',
       instructor: resolvedInstructorName,
       instructorId: resolvedInstructorId || undefined,
+      instructorEmail: resolvedInstructorEmail,
       assignedInstructors,
       level,
       duration,
@@ -371,7 +542,7 @@ export const updateCourse = async (req, res, next) => {
 
     if (
       req.user.role === 'instructor' &&
-      !isInstructorAssignedToCourse(existingCourse, req.user.userId)
+      !isInstructorAssignedToCourse(existingCourse, req.user.userId, req.user.email)
     ) {
       return res.status(403).json({
         success: false,
@@ -485,6 +656,7 @@ export const updateCourse = async (req, res, next) => {
     if (req.user.role === 'admin' && instructorId !== undefined) {
       if (!instructorId) {
         updateFields.instructorId = null;
+        updateFields.instructorEmail = '';
         updateFields.assignedInstructors = [];
       } else {
         if (!mongoose.Types.ObjectId.isValid(instructorId)) {
@@ -504,6 +676,7 @@ export const updateCourse = async (req, res, next) => {
         }
         updateFields.instructorId = targetInstructor._id;
         updateFields.instructor = targetInstructor.name;
+        updateFields.instructorEmail = (targetInstructor.email || '').trim().toLowerCase();
         updateFields.assignedInstructors = [targetInstructor._id];
       }
     }
@@ -571,6 +744,7 @@ export const assignInstructor = async (req, res, next) => {
 
     course.instructorId = instructorUser._id;
     course.instructor = instructorUser.name;
+    course.instructorEmail = (instructorUser.email || '').trim().toLowerCase();
     course.assignedInstructors = [instructorUser._id];
     await course.save();
 
@@ -610,7 +784,7 @@ export const deleteCourse = async (req, res, next) => {
 
     if (
       req.user.role === 'instructor' &&
-      !isInstructorAssignedToCourse(existing, req.user.userId)
+      !isInstructorAssignedToCourse(existing, req.user.userId, req.user.email)
     ) {
       return res.status(403).json({
         success: false,
@@ -633,13 +807,24 @@ export const deleteCourse = async (req, res, next) => {
 
 /**
  * POST /api/courses/seed
- * Admin-only: Seeds demonstration courses inside the admin's organization.
+ * Seeds demonstration courses inside the user's organization, owned by the requesting instructor/admin.
  */
 export const triggerSeedCourses = async (req, res, next) => {
   try {
     const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
-    await seedCourses(orgId);
-    const allCourses = await Course.find({ organizationId: orgId }).sort({ createdAt: -1 });
+    await seedCourses(orgId, req.user);
+
+    const filter = { organizationId: orgId };
+    if (req.user.role === 'instructor') {
+      appendCondition(
+        filter,
+        buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+          includeLegacyAssigned: false,
+        })
+      );
+    }
+
+    const allCourses = await fetchEnrichedCourses(filter, orgId);
 
     return res.status(200).json({
       success: true,

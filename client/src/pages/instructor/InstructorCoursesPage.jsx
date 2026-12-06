@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, X, ClipboardCheck } from 'lucide-react';
 import { getMaterials, getQuizzes } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { isCourseOwnedByUser } from '../../utils/courses';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
@@ -17,10 +19,16 @@ export default function InstructorCoursesPage({
   onDeleteCourse,
   onEditCourse,
 }) {
+  const { user, isInstructor } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [materialsList, setMaterialsList] = useState([]);
   const [quizzesList, setQuizzesList] = useState([]);
+
+  const ownedCourses = useMemo(() => {
+    if (!isInstructor) return courses;
+    return courses.filter((course) => isCourseOwnedByUser(course, user));
+  }, [courses, isInstructor, user]);
 
   useEffect(() => {
     Promise.allSettled([getMaterials(), getQuizzes()]).then(([matRes, quizRes]) => {
@@ -31,7 +39,7 @@ export default function InstructorCoursesPage({
         setQuizzesList(quizRes.value.data || []);
       }
     });
-  }, [courses.length]);
+  }, [ownedCourses.length]);
 
   const categories = [
     'All',
@@ -42,7 +50,7 @@ export default function InstructorCoursesPage({
     'Security',
   ];
 
-  const filteredCourses = courses.filter((c) => {
+  const filteredCourses = ownedCourses.filter((c) => {
     const matchesSearch =
       (c.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (c.description || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -51,15 +59,22 @@ export default function InstructorCoursesPage({
     return matchesSearch && matchesCategory;
   });
 
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setSelectedCategory('All');
+  };
+
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Course Management (Instructor)
+            {isInstructor ? 'My Courses' : 'Course Management (Admin)'}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Create, edit, or remove courses, and attach study materials or quizzes.
+            {isInstructor
+              ? 'View and manage only the courses you own, and attach study materials or quizzes.'
+              : 'Create, edit, or remove organization courses, and attach study materials or quizzes.'}
           </p>
         </div>
 
@@ -124,8 +139,28 @@ export default function InstructorCoursesPage({
 
       {loading ? (
         <LoadingSpinner message="Loading courses..." />
+      ) : ownedCourses.length === 0 ? (
+        <EmptyState
+          onAddCourse={onOpenCreateModal}
+          onSeedDemo={onSeedDemo}
+          showSeedDemo={!isInstructor}
+          title={isInstructor ? "You haven't created any courses yet" : 'No courses found'}
+          description={
+            isInstructor
+              ? 'Courses you create or own will appear here. Create your first course to add modules, study materials, and quizzes.'
+              : 'No courses exist in your organization yet. Create a course or populate demonstration courses.'
+          }
+          actionLabel="Create Course"
+        />
       ) : filteredCourses.length === 0 ? (
-        <EmptyState onAddCourse={onOpenCreateModal} onSeedDemo={onSeedDemo} />
+        <EmptyState
+          onAddCourse={onOpenCreateModal}
+          showSeedDemo={false}
+          onResetFilters={handleResetFilters}
+          title="No matching courses found"
+          description={`No courses match "${searchTerm || selectedCategory}". Try clearing your filters or creating a new course.`}
+          actionLabel="Create Course"
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredCourses.map((course) => {

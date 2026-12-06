@@ -27,7 +27,7 @@ import InstructorQuizzesPage from './pages/instructor/InstructorQuizzesPage';
 import InstructorAnalyticsPage from './pages/instructor/InstructorAnalyticsPage';
 // Shared
 import CreateCourseModal from './components/course/CreateCourseModal';
-import { getCourses, seedDemoCourses, deleteCourse } from './services/api';
+import { getCourses, getMyCourses, seedDemoCourses, deleteCourse } from './services/api';
 
 function RootRedirect() {
   const { isAuthenticated, authLoading, role } = useAuth();
@@ -42,7 +42,7 @@ function RootRedirect() {
 }
 
 function AuthenticatedWorkspace() {
-  const { isAuthenticated, canManageCourses, role } = useAuth();
+  const { isAuthenticated, canManageCourses, isInstructor, role } = useAuth();
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -63,7 +63,7 @@ function AuthenticatedWorkspace() {
     try {
       setLoading(true);
       setError('');
-      const response = await getCourses();
+      const response = isInstructor ? await getMyCourses() : await getCourses();
       if (response && response.success) {
         setCourses(response.data || []);
         setCoursesVersion((v) => v + 1);
@@ -81,7 +81,7 @@ function AuthenticatedWorkspace() {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isInstructor]);
 
   useEffect(() => {
     if (isAuthenticated) {

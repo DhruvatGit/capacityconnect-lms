@@ -6,7 +6,10 @@ import mongoose from 'mongoose';
 import StudyMaterial from '../models/StudyMaterial.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
-import { isInstructorAssignedToCourse } from './course.controller.js';
+import {
+  isInstructorAssignedToCourse,
+  buildInstructorOwnershipFilter,
+} from './course.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,7 +93,9 @@ export const getMaterials = async (req, res, next) => {
     } else if (req.user.role === 'instructor') {
       const assignedCourses = await Course.find({
         organizationId: orgId,
-        $or: [{ instructorId: userObjId }, { assignedInstructors: userObjId }],
+        ...buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+          includeLegacyAssigned: true,
+        }),
       })
         .select('_id')
         .lean();

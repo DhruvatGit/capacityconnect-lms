@@ -139,10 +139,7 @@ const COURSE_ENRICHMENTS = {
 
   'Full-Stack Web Architecture': {
     primaryInstructorEmail: 'ekataamol.cs25@bmsce.ac.in',
-    assignedInstructorEmails: [
-      'ekataamol.cs25@bmsce.ac.in',
-      'rohandeshmukh.cs25@bmsce.ac.in',
-    ],
+    assignedInstructorEmails: ['ekataamol.cs25@bmsce.ac.in'],
     lessonFillByTitle: {
       'The Anatomy of an HTTP Request/Response': {
         topic: 'Client-Server Architecture & HTTP',
@@ -266,7 +263,7 @@ const COURSE_ENRICHMENTS = {
 
   'Data Structures & Algorithmic Analysis': {
     primaryInstructorEmail: 'meeranair.cs25@bmsce.ac.in',
-    assignedInstructorEmails: ['meeranair.cs25@bmsce.ac.in', 'ekataamol.cs25@bmsce.ac.in'],
+    assignedInstructorEmails: ['meeranair.cs25@bmsce.ac.in'],
     lessonFillByTitle: {
       'Big-O, Big-Omega and Big-Theta Bounds': {
         topic: 'Complexity',
@@ -1425,17 +1422,33 @@ export async function runSeedFullDemo() {
         if (primaryInstr && !course.instructorId) {
           course.instructorId = primaryInstr._id;
           course.instructor = primaryInstr.name;
+          course.instructorEmail = primaryInstr.email.toLowerCase();
           modified = true;
-        }
-
-        const existingAssigned = new Set((course.assignedInstructors || []).map(String));
-        for (const instrEmail of spec.assignedInstructorEmails || []) {
-          const instr = userByEmail.get(instrEmail.toLowerCase());
-          if (instr && !existingAssigned.has(String(instr._id))) {
-            course.assignedInstructors.push(instr._id);
-            existingAssigned.add(String(instr._id));
+        } else if (course.instructorId && !course.instructorEmail) {
+          const ownerFromMap = Array.from(userByEmail.values()).find(
+            (u) => String(u._id) === String(course.instructorId)
+          );
+          const resolvedEmail = ownerFromMap?.email || primaryInstr?.email || '';
+          if (resolvedEmail) {
+            course.instructorEmail = resolvedEmail.toLowerCase();
             modified = true;
           }
+        }
+
+        const desiredAssignedIds = (spec.assignedInstructorEmails || [])
+          .map((e) => userByEmail.get(e.toLowerCase())?._id)
+          .filter(Boolean)
+          .map(String);
+        const currentAssignedIds = (course.assignedInstructors || []).map(String);
+        const isSameAssignment =
+          desiredAssignedIds.length === currentAssignedIds.length &&
+          desiredAssignedIds.every((id) => currentAssignedIds.includes(id));
+
+        if (!isSameAssignment && desiredAssignedIds.length > 0) {
+          course.assignedInstructors = desiredAssignedIds.map(
+            (id) => new mongoose.Types.ObjectId(id)
+          );
+          modified = true;
         }
 
         // Fill missing metadata on existing lessons (preserving all existing lesson _ids)

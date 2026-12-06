@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Enrollment from '../models/Enrollment.js';
 import Course from '../models/Course.js';
 import User from '../models/User.js';
+import { buildInstructorOwnershipFilter } from './course.controller.js';
 
 export function computeCourseLessonStats(course, completedLessonIds = []) {
   const lessonIds = [];
@@ -39,10 +40,11 @@ export const listEnrollments = async (req, res, next) => {
     if (req.user.role === 'learner') {
       filter.learnerId = new mongoose.Types.ObjectId(req.user.userId);
     } else if (req.user.role === 'instructor') {
-      const userObjId = new mongoose.Types.ObjectId(req.user.userId);
       const assignedCourses = await Course.find({
         organizationId: orgId,
-        $or: [{ instructorId: userObjId }, { assignedInstructors: userObjId }],
+        ...buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+          includeLegacyAssigned: true,
+        }),
       }).select('_id');
 
       const allowedCourseIds = assignedCourses.map((c) => c._id);

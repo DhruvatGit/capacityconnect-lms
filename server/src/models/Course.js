@@ -51,6 +51,13 @@ const courseSchema = new mongoose.Schema(
       required: false,
       index: true,
     },
+    instructorEmail: {
+      type: String,
+      default: '',
+      lowercase: true,
+      trim: true,
+      index: true,
+    },
     assignedInstructors: [
       {
         type: mongoose.Schema.Types.ObjectId,

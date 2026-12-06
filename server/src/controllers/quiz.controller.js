@@ -4,7 +4,10 @@ import Quiz, { QuizAttempt } from '../models/Quiz.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
 import StudyMaterial from '../models/StudyMaterial.js';
-import { isInstructorAssignedToCourse } from './course.controller.js';
+import {
+  isInstructorAssignedToCourse,
+  buildInstructorOwnershipFilter,
+} from './course.controller.js';
 
 const sanitizeQuizForLearner = (quizObj) => {
   const plain = typeof quizObj.toObject === 'function' ? quizObj.toObject() : { ...quizObj };
@@ -148,7 +151,9 @@ export const getQuizzes = async (req, res, next) => {
     } else if (req.user.role === 'instructor') {
       const assignedCourses = await Course.find({
         organizationId: orgId,
-        $or: [{ instructorId: userObjId }, { assignedInstructors: userObjId }],
+        ...buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+          includeLegacyAssigned: true,
+        }),
       })
         .select('_id')
         .lean();
@@ -583,10 +588,11 @@ export const getQuizAttempts = async (req, res, next) => {
     if (req.user.role === 'learner') {
       filter.learnerId = req.user.userId;
     } else if (req.user.role === 'instructor') {
-      const userObjId = new mongoose.Types.ObjectId(req.user.userId);
       const assignedCourses = await Course.find({
         organizationId: orgId,
-        $or: [{ instructorId: userObjId }, { assignedInstructors: userObjId }],
+        ...buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+          includeLegacyAssigned: true,
+        }),
       })
         .select('_id')
         .lean();

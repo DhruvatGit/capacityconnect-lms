@@ -107,6 +107,13 @@ export default function CreateCourseModal({
 
       if (isAdmin && formData.instructorId) {
         payload.instructorId = formData.instructorId;
+      } else if (!isAdmin && !isEditing) {
+        if (user?.id || user?._id) {
+          payload.instructorId = user.id || user._id;
+        }
+        if (user?.email) {
+          payload.instructorEmail = user.email;
+        }
       }
 
       const res = isEditing

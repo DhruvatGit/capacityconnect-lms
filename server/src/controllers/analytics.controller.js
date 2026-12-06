@@ -4,6 +4,7 @@ import Enrollment from '../models/Enrollment.js';
 import User from '../models/User.js';
 import { QuizAttempt } from '../models/Quiz.js';
 import { computeCourseLessonStats } from './enrollment.controller.js';
+import { buildInstructorOwnershipFilter } from './course.controller.js';
 
 /**
  * Latest Attempt Rule:
@@ -306,11 +307,15 @@ export const getAnalyticsSummary = async (req, res, next) => {
 export const getInstructorAnalytics = async (req, res, next) => {
   try {
     const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
-    const userObjId = new mongoose.Types.ObjectId(req.user.userId);
 
     const courseFilter = { organizationId: orgId };
     if (req.user.role === 'instructor') {
-      courseFilter.$or = [{ instructorId: userObjId }, { assignedInstructors: userObjId }];
+      Object.assign(
+        courseFilter,
+        buildInstructorOwnershipFilter(req.user.userId, req.user.email, {
+          includeLegacyAssigned: true,
+        })
+      );
     }
 
     const courses = await Course.find(courseFilter).lean();

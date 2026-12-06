@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   getCourses,
+  getMyCourses,
   getCourseById,
   createCourse,
   updateCourse,
@@ -16,8 +17,9 @@ router.use(authenticate);
 
 // Courses collection routes
 router.get('/', getCourses);
+router.get('/my-courses', authorize('admin', 'instructor'), getMyCourses);
 router.post('/', authorize('admin', 'instructor'), createCourse);
-router.post('/seed', authorize('admin'), triggerSeedCourses);
+router.post('/seed', authorize('admin', 'instructor'), triggerSeedCourses);
 
 // Single course routes
 router.get('/:id', getCourseById);

@@ -290,13 +290,13 @@ export const demoCourses = [
 
 /**
  * Seeds demo courses into MongoDB safely without creating duplicates.
- * Matches existing courses by title.
+ * Matches existing courses by title and assigns owner metadata when available.
  */
-export const seedCourses = async (organizationId = null) => {
+export const seedCourses = async (organizationId = null, ownerUser = null) => {
   try {
+    const mongoose = (await import('mongoose')).default;
     let targetOrgId = organizationId;
     if (!targetOrgId) {
-      const mongoose = (await import('mongoose')).default;
       const Organization = (await import('../models/Organization.js')).default;
       const firstOrg = await Organization.findOne().sort({ createdAt: 1 }).lean();
       if (!firstOrg?._id) {
@@ -304,6 +304,35 @@ export const seedCourses = async (organizationId = null) => {
       }
       targetOrgId = firstOrg._id;
     }
+
+    let resolvedOwner = ownerUser;
+    if (!resolvedOwner) {
+      const User = (await import('../models/User.js')).default;
+      resolvedOwner =
+        (await User.findOne({
+          organizationId: targetOrgId,
+          role: 'instructor',
+          isActive: { $ne: false },
+        })
+          .sort({ createdAt: 1 })
+          .lean()) ||
+        (await User.findOne({
+          organizationId: targetOrgId,
+          role: 'admin',
+          isActive: { $ne: false },
+        })
+          .sort({ createdAt: 1 })
+          .lean());
+    }
+
+    const rawOwnerId = resolvedOwner?._id || resolvedOwner?.userId || resolvedOwner?.id || null;
+    const ownerObjectId =
+      rawOwnerId && mongoose.Types.ObjectId.isValid(rawOwnerId)
+        ? new mongoose.Types.ObjectId(rawOwnerId)
+        : null;
+    const ownerName = typeof resolvedOwner?.name === 'string' ? resolvedOwner.name.trim() : '';
+    const ownerEmail =
+      typeof resolvedOwner?.email === 'string' ? resolvedOwner.email.trim().toLowerCase() : '';
 
     let createdCount = 0;
     for (const courseData of demoCourses) {
@@ -314,6 +343,10 @@ export const seedCourses = async (organizationId = null) => {
       if (!exists) {
         await Course.create({
           ...courseData,
+          instructor: ownerName || courseData.instructor,
+          instructorId: ownerObjectId || undefined,
+          instructorEmail: ownerEmail,
+          assignedInstructors: ownerObjectId ? [ownerObjectId] : [],
           organizationId: targetOrgId,
         });
         createdCount++;
