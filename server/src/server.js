@@ -45,21 +45,100 @@ const ALLOWED_ORIGINS = (process.env.CLIENT_URL || 'http://localhost:5173')
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 const LOCAL_ORIGIN_REGEX = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const VERCEL_ORIGIN_REGEX = /^https:\/\/([a-zA-Z0-9-]+\.)*vercel\.app$/;
 
-// Core middleware
-app.use(cors({
+const corsOptions = {
   origin: (origin, callback) => {
     const normalizedOrigin = typeof origin === 'string' ? origin.replace(/\/+$/, '') : '';
-    if (!origin || ALLOWED_ORIGINS.includes(normalizedOrigin) || LOCAL_ORIGIN_REGEX.test(normalizedOrigin)) {
+    if (
+      !origin ||
+      ALLOWED_ORIGINS.includes(normalizedOrigin) ||
+      LOCAL_ORIGIN_REGEX.test(normalizedOrigin) ||
+      VERCEL_ORIGIN_REGEX.test(normalizedOrigin)
+    ) {
       return callback(null, true);
     }
     return callback(new Error(`CORS policy: Origin ${origin} is not allowed`));
   },
   credentials: true,
-}));
+};
+
+// Core middleware
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+let initPromise = null;
+let isInitialized = false;
+
+export const ensureInitialized = async () => {
+  if (isInitialized && mongoose.connection.readyState === 1) {
+    return true;
+  }
+  if (initPromise) {
+    return initPromise;
+  }
+
+  initPromise = (async () => {
+    const isConnected = await connectDB();
+    if (!isConnected) {
+      return false;
+    }
+
+    await Promise.all([
+      InitState.createIndexes(),
+      User.createIndexes(),
+      Organization.createIndexes(),
+      Course.createIndexes(),
+      Enrollment.createIndexes(),
+      StudyMaterial.createIndexes(),
+      Quiz.createIndexes(),
+      QuizAttempt.createIndexes(),
+    ]);
+
+    // Non-destructively resolve legacy 'org-demo-default' string records to primary org ObjectId
+    await migrateLegacyOrgRecords();
+
+    // Seed demonstration courses only when the collection is completely empty
+    try {
+      const courseCount = await Course.countDocuments();
+      if (courseCount === 0) {
+        console.log('[Server] No courses detected. Populating initial demonstration courses...');
+        await seedCourses();
+      }
+    } catch (seedErr) {
+      console.warn(`[Server] Non-fatal seed check error: ${seedErr.message}`);
+    }
+
+    isInitialized = true;
+    return true;
+  })().finally(() => {
+    initPromise = null;
+  });
+
+  return initPromise;
+};
+
+// In serverless environments (e.g. Vercel), lazily ensure DB connection before handling requests
+app.use(async (req, res, next) => {
+  if (process.env.NODE_ENV === 'test') {
+    return next();
+  }
+  try {
+    const ready = await ensureInitialized();
+    if (!ready) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is unavailable',
+      });
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // Health Check Endpoint
 app.get('/api/health', (req, res) => {
@@ -104,66 +183,37 @@ app.use(errorHandler);
 
 // Connect to MongoDB, ensure indexes, migrate legacy records, and start Express
 export const startServer = async () => {
-  const isConnected = await connectDB();
-
-  if (!isConnected) {
-    console.error('[Server] Critical: Database connection failed. Server will not start accepting database requests.');
-
-    if (process.env.NODE_ENV !== 'test') {
-      process.exit(1);
-    }
-
-    return null;
-  }
-
-  // Ensure critical indexes exist before accepting requests
+  let ready = false;
   try {
-    await Promise.all([
-      InitState.createIndexes(),
-      User.createIndexes(),
-      Organization.createIndexes(),
-      Course.createIndexes(),
-      Enrollment.createIndexes(),
-      StudyMaterial.createIndexes(),
-      Quiz.createIndexes(),
-      QuizAttempt.createIndexes(),
-    ]);
-  } catch (indexErr) {
-    console.error(`[Server] Critical: Failed to ensure database indexes: ${indexErr.message}`);
-
+    ready = await ensureInitialized();
+  } catch (initErr) {
+    console.error(`[Server] Critical: Initialization failed: ${initErr.message}`);
     if (process.env.NODE_ENV !== 'test') {
       process.exit(1);
     }
-
     return null;
   }
 
-// Non-destructively resolve legacy 'org-demo-default' string records to primary org ObjectId
-await migrateLegacyOrgRecords();
-
-// Seed demonstration courses only when the collection is completely empty
-try {
-  const courseCount = await Course.countDocuments();
-  if (courseCount === 0) {
-    console.log('[Server] No courses detected. Populating initial demonstration courses...');
-    await seedCourses();
+  if (!ready) {
+    console.error('[Server] Critical: Database connection failed. Server will not start accepting database requests.');
+    if (process.env.NODE_ENV !== 'test') {
+      process.exit(1);
+    }
+    return null;
   }
-} catch (seedErr) {
-  console.warn(`[Server] Non-fatal seed check error: ${seedErr.message}`);
-}
 
-const server = app.listen(PORT, () => {
-  console.log(`[Server] Capacity Connect API is listening on port ${PORT}`);
-  if (process.env.NODE_ENV !== 'production') {
-    console.log(`[Server] Health check URL: http://localhost:${PORT}/api/health`);
-  }
-});
+  const server = app.listen(PORT, () => {
+    console.log(`[Server] Capacity Connect API is listening on port ${PORT}`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[Server] Health check URL: http://localhost:${PORT}/api/health`);
+    }
+  });
 
-return server;
+  return server;
 };
 
-// Automatically start server in normal execution, avoid auto-listening in tests
-if (process.env.NODE_ENV !== 'test') {
+// Automatically start listening in normal execution; skip in tests and Vercel serverless
+if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   startServer();
 }
 

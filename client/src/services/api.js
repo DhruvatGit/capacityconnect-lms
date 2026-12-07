@@ -30,15 +30,17 @@ export const clearStoredToken = () => {
 };
 
 const rawApiBase = (
-  import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
   ''
-).trim();
+)
+  .trim()
+  .replace(/\/+$/, '');
 
 const resolvedApiBaseUrl = rawApiBase
   ? rawApiBase.endsWith('/api')
     ? rawApiBase
-    : `${rawApiBase.replace(/\/+$/, '')}/api`
+    : `${rawApiBase}/api`
   : '/api';
 
 const api = axios.create({
