@@ -40,13 +40,17 @@ const app = express();
 
 // Default to port 5001 (macOS AirPlay Receiver occupies port 5000 by default)
 const PORT = process.env.PORT || 5001;
-const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const ALLOWED_ORIGINS = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 const LOCAL_ORIGIN_REGEX = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 // Core middleware
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || origin === CLIENT_URL || LOCAL_ORIGIN_REGEX.test(origin)) {
+    const normalizedOrigin = typeof origin === 'string' ? origin.replace(/\/+$/, '') : '';
+    if (!origin || ALLOWED_ORIGINS.includes(normalizedOrigin) || LOCAL_ORIGIN_REGEX.test(normalizedOrigin)) {
       return callback(null, true);
     }
     return callback(new Error(`CORS policy: Origin ${origin} is not allowed`));
@@ -150,8 +154,9 @@ try {
 
 const server = app.listen(PORT, () => {
   console.log(`[Server] Capacity Connect API is listening on port ${PORT}`);
-  console.log(`[Server] Health check URL: http://localhost:${PORT}/api/health`);
-  console.log(`[Server] Courses API: http://localhost:${PORT}/api/courses`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`[Server] Health check URL: http://localhost:${PORT}/api/health`);
+  }
 });
 
 return server;

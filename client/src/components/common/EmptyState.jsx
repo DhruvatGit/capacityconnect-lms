@@ -1,13 +1,11 @@
 import React from 'react';
-import { BookOpen, Plus, Database, X } from 'lucide-react';
+import { BookOpen, Plus, X } from 'lucide-react';
 
 export default function EmptyState({
   onAddCourse,
-  onSeedDemo,
   title = 'No courses found',
-  description = 'No courses match your query in the database. You can add a new course or populate the demonstration curriculum.',
+  description = 'No courses match your query in the database. You can create a new course to get started.',
   actionLabel = 'Create Course',
-  showSeedDemo = true,
   onResetFilters = null,
 }) {
   return (
@@ -29,15 +27,6 @@ export default function EmptyState({
           >
             <X className="w-4 h-4 text-slate-500" />
             <span>Clear Filters</span>
-          </button>
-        )}
-        {showSeedDemo && onSeedDemo && (
-          <button
-            onClick={onSeedDemo}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-colors"
-          >
-            <Database className="w-4 h-4 text-slate-500" />
-            <span>Populate Demo Courses</span>
           </button>
         )}
         {onAddCourse && (

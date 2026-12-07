@@ -4,14 +4,12 @@ import { Search, ClipboardCheck, X, BookOpen } from 'lucide-react';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import EmptyState from '../../components/common/EmptyState';
 
 export default function CoursesPage({
   courses,
   loading,
   error,
   onRetry,
-  onSeedDemo,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');

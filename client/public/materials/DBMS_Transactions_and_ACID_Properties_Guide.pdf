@@ -1,0 +1,94 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 5055 >>
+stream
+q 0.19 0.22 0.45 rg 52 670 508 76 re f Q
+BT /F2 8.5 Tf 0.78 0.84 0.98 rg 1 0 0 1 68 724 Tm (DBMS RELIABILITY & CONCURRENCY) Tj ET
+BT /F2 14.5 Tf 1 1 1 rg 1 0 0 1 68 705 Tm (Transactions, ACID Properties & Concurrency Control) Tj ET
+BT /F2 14.5 Tf 1 1 1 rg 1 0 0 1 68 688 Tm (Guide) Tj ET
+BT /F1 8.5 Tf 0.86 0.90 0.99 rg 1 0 0 1 68 677 Tm (Course: Database Management Systems \(DBMS\)   |   Author: Ekata Mukewar) Tj ET
+BT /F2 12 Tf 0.16 0.20 0.42 rg 1 0 0 1 52 648 Tm (1. The Four ACID Guarantees) Tj ET
+q 0.8 w 0.78 0.82 0.94 RG 52 642 m 560 642 l S Q
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 627 Tm (A database transaction is a logical unit of work that must transition the database from) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 613 Tm (one consistent state to another, even under concurrent access or system crashes.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 595 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 595 Tm (Atomicity \(All-or-Nothing\): Either every operation in the transaction commits, or) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 581 Tm (all effects are rolled back via the undo log.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 567 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 567 Tm (Consistency: Transactions preserve all schema constraints, triggers, and integrity) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 553 Tm (rules.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 539 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 539 Tm (Isolation: Concurrent transactions execute without interfering with one another as) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 525 Tm (if serialized.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 511 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 511 Tm (Durability: Once committed, changes survive power loss via Write-Ahead Logging) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 497 Tm (\(WAL\) flushed to stable storage.) Tj ET
+BT /F2 12 Tf 0.16 0.20 0.42 rg 1 0 0 1 52 473 Tm (2. Concurrency Anomalies & SQL Isolation Levels) Tj ET
+q 0.8 w 0.78 0.82 0.94 RG 52 467 m 560 467 l S Q
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 452 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 452 Tm (Dirty Read: Reading uncommitted data written by another active transaction that may) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 438 Tm (later abort.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 424 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 424 Tm (Non-Repeatable Read: Re-reading a row yields different values because another) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 410 Tm (transaction committed an update.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 396 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 396 Tm (Phantom Read: Re-running a range query returns newly inserted rows matching the) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 382 Tm (WHERE predicate.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 368 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 368 Tm (SQL Standard Levels: READ UNCOMMITTED -> READ COMMITTED -> REPEATABLE READ ->) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 354 Tm (SERIALIZABLE.) Tj ET
+BT /F2 12 Tf 0.16 0.20 0.42 rg 1 0 0 1 52 330 Tm (3. Two-Phase Locking \(2PL\), Deadlocks & MVCC) Tj ET
+q 0.8 w 0.78 0.82 0.94 RG 52 324 m 560 324 l S Q
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 309 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 309 Tm (Strict 2PL: Transactions acquire Shared \(S\) locks for reads and Exclusive \(X\) locks) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 295 Tm (for writes, holding all locks until COMMIT or ROLLBACK.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 281 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 281 Tm (Deadlock Handling: Prevent via Wait-Die / Wound-Wait timestamps, or detect via) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 267 Tm (Wait-For Graph cycles and abort the lowest-cost victim.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 253 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 253 Tm (MVCC \(Multi-Version Concurrency Control\): Readers read a consistent snapshot) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 239 Tm (without blocking writers, widely used in PostgreSQL and InnoDB.) Tj ET
+q 0.95 0.96 0.98 rg 52 165 508 66 re f Q
+q 0.84 0.87 0.92 RG 0.6 w 52 165 508 66 re S Q
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 216 Tm (BEGIN TRANSACTION;) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 203 Tm (UPDATE Accounts SET balance = balance - 500 WHERE id = 101;) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 190 Tm (UPDATE Accounts SET balance = balance + 500 WHERE id = 202;) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 177 Tm (COMMIT; -- WAL flushed before commit acknowledgement) Tj ET
+q 0.5 w 0.86 0.88 0.92 RG 52 42 m 560 42 l S Q
+BT /F1 8.5 Tf 0.45 0.49 0.56 rg 1 0 0 1 52 29 Tm (Capacity Connect LMS | Transactions, ACID Properties & Concurrency Control Guide) Tj ET
+BT /F1 8.5 Tf 0.45 0.49 0.56 rg 1 0 0 1 502 29 Tm (Page 1 of 1) Tj ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000409 00000 n 
+0000000555 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+5662
+%%EOF

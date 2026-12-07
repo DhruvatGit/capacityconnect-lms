@@ -27,7 +27,7 @@ import InstructorQuizzesPage from './pages/instructor/InstructorQuizzesPage';
 import InstructorAnalyticsPage from './pages/instructor/InstructorAnalyticsPage';
 // Shared
 import CreateCourseModal from './components/course/CreateCourseModal';
-import { getCourses, getMyCourses, seedDemoCourses, deleteCourse } from './services/api';
+import { getCourses, getMyCourses, deleteCourse } from './services/api';
 
 function RootRedirect() {
   const { isAuthenticated, authLoading, role } = useAuth();
@@ -49,7 +49,6 @@ function AuthenticatedWorkspace() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [isSeeding, setIsSeeding] = useState(false);
   const [notification, setNotification] = useState(null);
   const [coursesVersion, setCoursesVersion] = useState(0);
 
@@ -76,7 +75,7 @@ function AuthenticatedWorkspace() {
       setError(
         err.response?.data?.message ||
           err.message ||
-          'Unable to connect to backend server on port 5001'
+          'Unable to connect to the server. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -130,33 +129,11 @@ function AuthenticatedWorkspace() {
     }
   };
 
-  const handleSeedDemo = async () => {
-    if (!canManageCourses) return;
-    try {
-      setIsSeeding(true);
-      setError('');
-      const res = await seedDemoCourses();
-      if (res && res.success) {
-        await fetchCoursesList();
-        showToast(
-          'Curriculum Refreshed',
-          'Sample demonstration courses were synchronized successfully.'
-        );
-      }
-    } catch (err) {
-      setError('Failed to seed courses: ' + (err.response?.data?.message || err.message));
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
   const learnerCourseProps = {
     courses,
     loading,
     error,
     onRetry: fetchCoursesList,
-    onSeedDemo: handleSeedDemo,
-    isSeeding,
   };
 
   const courseProps = {
@@ -173,8 +150,6 @@ function AuthenticatedWorkspace() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <Navbar
           onOpenCreateModal={handleOpenCreateModal}
-          onSeedDemo={handleSeedDemo}
-          isSeeding={isSeeding}
           onOpenChangePassword={() => setIsChangePasswordOpen(true)}
         />
 

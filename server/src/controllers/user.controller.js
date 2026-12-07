@@ -1,5 +1,9 @@
 import mongoose from 'mongoose';
 import User from '../models/User.js';
+import Enrollment from '../models/Enrollment.js';
+import Course from '../models/Course.js';
+import { QuizAttempt } from '../models/Quiz.js';
+import TopicProgress from '../models/TopicProgress.js';
 
 const EMAIL_RE = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,})+$/;
 const VALID_ROLES = ['admin', 'instructor', 'learner'];
@@ -196,4 +200,62 @@ export const deactivateUser = async (req, res, next) => {
 export const activateUser = async (req, res, next) => {
   req.body = { isActive: true };
   return updateUser(req, res, next);
+};
+
+/**
+ * DELETE /api/users/:id
+ * Admin-only: Permanently deletes a user within the admin's organization
+ * and cleans up related enrollments, course assignments, and learner attempts.
+ */
+export const deleteUser = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
+    const targetUser = await User.findOne({ _id: id, organizationId: orgId });
+
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'User not found in your organization' });
+    }
+
+    if (String(targetUser._id) === String(req.user.userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'You cannot delete your own active admin account',
+      });
+    }
+
+    const targetIdStr = String(targetUser._id);
+
+    await Promise.all([
+      Enrollment.deleteMany({ organizationId: orgId, learnerId: targetUser._id }),
+      Enrollment.updateMany(
+        { organizationId: orgId, enrolledBy: targetUser._id },
+        { $unset: { enrolledBy: '' } }
+      ),
+      Course.updateMany(
+        { organizationId: orgId, instructorId: targetUser._id },
+        { $set: { instructorId: null, instructorEmail: '', instructor: 'Unassigned' } }
+      ),
+      Course.updateMany(
+        { organizationId: orgId, assignedInstructors: targetUser._id },
+        { $pull: { assignedInstructors: targetUser._id } }
+      ),
+      QuizAttempt.deleteMany({ organizationId: orgId, learnerId: targetIdStr }),
+      TopicProgress.deleteMany({ organizationId: orgId, userId: targetIdStr }),
+    ]);
+
+    await User.deleteOne({ _id: targetUser._id, organizationId: orgId });
+
+    return res.status(200).json({
+      success: true,
+      message: `User "${targetUser.name}" deleted permanently`,
+      data: { id: targetIdStr },
+    });
+  } catch (error) {
+    next(error);
+  }
 };

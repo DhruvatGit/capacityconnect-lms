@@ -2,9 +2,18 @@ import mongoose from 'mongoose';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
 import User from '../models/User.js';
-import { QuizAttempt } from '../models/Quiz.js';
+import Quiz, { QuizAttempt } from '../models/Quiz.js';
 import { computeCourseLessonStats } from './enrollment.controller.js';
 import { buildInstructorOwnershipFilter } from './course.controller.js';
+
+async function getExistingQuizIdSet(orgId, courseIds = null) {
+  const quizFilter = { organizationId: orgId };
+  if (Array.isArray(courseIds)) {
+    quizFilter.courseId = { $in: courseIds };
+  }
+  const quizzes = await Quiz.find(quizFilter).select('_id').lean();
+  return new Set(quizzes.map((q) => String(q._id)));
+}
 
 /**
  * Latest Attempt Rule:
@@ -146,6 +155,9 @@ export const getTopicAnalytics = async (req, res, next) => {
       attemptFilter.courseId = String(courseId);
     }
 
+    const existingQuizIds = await getExistingQuizIdSet(orgId);
+    attemptFilter.quizId = { $in: Array.from(existingQuizIds) };
+
     const allAttempts = await QuizAttempt.find(attemptFilter).sort({ createdAt: -1 }).lean();
     const latestAttempts = selectLatestAttempts(allAttempts);
     let topics = aggregateTopicAccuracy(latestAttempts);
@@ -261,6 +273,9 @@ export const getAnalyticsSummary = async (req, res, next) => {
       attemptFilter.courseId = String(courseId);
     }
 
+    const existingQuizIds = await getExistingQuizIdSet(orgId);
+    attemptFilter.quizId = { $in: Array.from(existingQuizIds) };
+
     const allAttempts = await QuizAttempt.find(attemptFilter).sort({ createdAt: -1 }).lean();
     const latestAttempts = selectLatestAttempts(allAttempts);
     const topics = aggregateTopicAccuracy(latestAttempts);
@@ -322,7 +337,7 @@ export const getInstructorAnalytics = async (req, res, next) => {
     const courseIds = courses.map((c) => c._id);
     const courseIdStrings = courseIds.map(String);
 
-    const [enrollments, allAttempts] = await Promise.all([
+    const [enrollments, rawAttempts, existingQuizIds] = await Promise.all([
       Enrollment.find({ organizationId: orgId, courseId: { $in: courseIds } })
         .populate('learnerId', 'name email isActive')
         .populate('courseId', 'title modules')
@@ -333,8 +348,10 @@ export const getInstructorAnalytics = async (req, res, next) => {
       })
         .sort({ createdAt: -1 })
         .lean(),
+      getExistingQuizIdSet(orgId, courseIdStrings),
     ]);
 
+    const allAttempts = rawAttempts.filter((att) => existingQuizIds.has(String(att.quizId)));
     const latestAttempts = selectLatestAttempts(allAttempts);
     const topicsBreakdown = aggregateTopicAccuracy(latestAttempts);
 
@@ -464,13 +481,15 @@ export const getAdminAnalytics = async (req, res, next) => {
   try {
     const orgId = new mongoose.Types.ObjectId(req.user.organizationId);
 
-    const [users, courses, enrollments, allAttempts] = await Promise.all([
+    const [users, courses, enrollments, rawAttempts, existingQuizIds] = await Promise.all([
       User.find({ organizationId: orgId }).select('role isActive').lean(),
       Course.find({ organizationId: orgId }).select('title isPublished modules').lean(),
       Enrollment.find({ organizationId: orgId }).populate('courseId', 'modules').lean(),
       QuizAttempt.find({ organizationId: orgId }).sort({ createdAt: -1 }).lean(),
+      getExistingQuizIdSet(orgId),
     ]);
 
+    const allAttempts = rawAttempts.filter((att) => existingQuizIds.has(String(att.quizId)));
     const latestAttempts = selectLatestAttempts(allAttempts);
     const topicAccuracy = aggregateTopicAccuracy(latestAttempts);
 

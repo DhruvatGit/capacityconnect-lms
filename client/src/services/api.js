@@ -29,8 +29,20 @@ export const clearStoredToken = () => {
   }
 };
 
+const rawApiBase = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  ''
+).trim();
+
+const resolvedApiBaseUrl = rawApiBase
+  ? rawApiBase.endsWith('/api')
+    ? rawApiBase
+    : `${rawApiBase.replace(/\/+$/, '')}/api`
+  : '/api';
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  baseURL: resolvedApiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -114,6 +126,11 @@ export const updateUserAccount = async (id, userData) => {
   return response.data;
 };
 
+export const deleteUserAccount = async (id) => {
+  const response = await api.delete(`/users/${id}`);
+  return response.data;
+};
+
 // Enrollments & Lesson Progress
 export const getEnrollments = async (params = {}) => {
   const response = await api.get('/enrollments', { params });
@@ -153,11 +170,6 @@ export const getCourseById = async (id) => {
 
 export const createCourse = async (courseData) => {
   const response = await api.post('/courses', courseData);
-  return response.data;
-};
-
-export const seedDemoCourses = async () => {
-  const response = await api.post('/courses/seed');
   return response.data;
 };
 

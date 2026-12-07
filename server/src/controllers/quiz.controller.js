@@ -410,9 +410,15 @@ export const updateQuiz = async (req, res, next) => {
   }
 };
 
+export async function getExistingQuizIds(orgId) {
+  const existingQuizzes = await Quiz.find({ organizationId: orgId }).select('_id').lean();
+  return existingQuizzes.map((q) => String(q._id));
+}
+
 /**
  * DELETE /api/quizzes/:id
  * Organization-scoped + course assignment verified.
+ * Cascade-deletes associated QuizAttempt records and clears linked lesson quizId references.
  */
 export const deleteQuiz = async (req, res, next) => {
   try {
@@ -430,7 +436,7 @@ export const deleteQuiz = async (req, res, next) => {
 
     if (req.user.role === 'instructor') {
       const course = await Course.findOne({ _id: quiz.courseId, organizationId: orgId });
-      if (!course || !isInstructorAssignedToCourse(course, req.user.userId)) {
+      if (!course || !isInstructorAssignedToCourse(course, req.user.userId, req.user.email)) {
         return res.status(403).json({
           success: false,
           message: 'Access denied. You are not assigned to manage this quiz.',
@@ -438,7 +444,20 @@ export const deleteQuiz = async (req, res, next) => {
       }
     }
 
-    await Quiz.deleteOne({ _id: id, organizationId: orgId });
+    const quizIdStr = String(quiz._id);
+
+    await Promise.all([
+      Quiz.deleteOne({ _id: quiz._id, organizationId: orgId }),
+      QuizAttempt.deleteMany({
+        organizationId: orgId,
+        quizId: { $in: [quizIdStr, String(id)] },
+      }),
+      Course.updateMany(
+        { organizationId: orgId, 'modules.lessons.quizId': quizIdStr },
+        { $set: { 'modules.$[].lessons.$[lesson].quizId': '' } },
+        { arrayFilters: [{ 'lesson.quizId': quizIdStr }] }
+      ),
+    ]);
 
     return res.status(200).json({ success: true, message: 'Quiz deleted' });
   } catch (error) {
@@ -602,6 +621,9 @@ export const getQuizAttempts = async (req, res, next) => {
     } else if (req.query.learnerId) {
       filter.learnerId = String(req.query.learnerId);
     }
+
+    const existingQuizIds = await getExistingQuizIds(orgId);
+    filter.quizId = { $in: existingQuizIds };
 
     const attempts = await QuizAttempt.find(filter).sort({ createdAt: -1 }).limit(100);
     return res.status(200).json({ success: true, count: attempts.length, data: attempts });

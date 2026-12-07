@@ -51,6 +51,7 @@ export default function InstructorAnalyticsPage() {
   const getLearnerBadge = (status) => {
     if (status === 'Excelling') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     if (status === 'On Track') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    if (status === 'No Attempts Yet') return 'bg-slate-100 text-slate-600 border-slate-200';
     return 'bg-rose-50 text-rose-700 border-rose-200';
   };
 
@@ -214,8 +215,14 @@ export default function InstructorAnalyticsPage() {
                   <td className="px-6 py-4 font-mono">{l.avgCompletion}%</td>
                   <td className="px-6 py-4 font-mono font-bold text-slate-900">{l.avgAccuracy}%</td>
                   <td className="px-6 py-4 text-slate-600">
-                    {l.weakestTopic}{' '}
-                    <span className="text-[11px] font-mono text-rose-600">({l.weakestAccuracy}%)</span>
+                    {l.quizzesTaken > 0 && l.weakestTopic && l.weakestTopic !== 'N/A' ? (
+                      <>
+                        {l.weakestTopic}{' '}
+                        <span className="text-[11px] font-mono text-rose-600">({l.weakestAccuracy}%)</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400">No attempts yet</span>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getLearnerBadge(l.status)}`}>

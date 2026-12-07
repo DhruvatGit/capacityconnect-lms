@@ -10,6 +10,7 @@ import Enrollment from '../models/Enrollment.js';
 import StudyMaterial from '../models/StudyMaterial.js';
 import Quiz, { QuizAttempt } from '../models/Quiz.js';
 import { computeCourseLessonStats } from '../controllers/enrollment.controller.js';
+import { attachDbmsPdfMaterials } from './attachDbmsPdfs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1537,6 +1538,23 @@ export async function runSeedFullDemo() {
       createdMaterials++;
     }
     console.log(`[SeedFullDemo] StudyMaterials created: ${createdMaterials}`);
+
+    // 4b. Attach downloadable DBMS PDF Study Materials (idempotent)
+    const dbmsCourse = courseByTitle.get('DBMS');
+    if (dbmsCourse) {
+      const dbmsAuthor =
+        userByEmail.get('ekataamol.cs25@bmsce.ac.in') ||
+        (dbmsCourse.instructorId ? { _id: dbmsCourse.instructorId, name: dbmsCourse.instructor } : adminUser);
+      const pdfRes = await attachDbmsPdfMaterials({
+        course: dbmsCourse,
+        orgId: org._id,
+        authorName: dbmsAuthor.name,
+        authorId: dbmsAuthor._id,
+      });
+      console.log(
+        `[SeedFullDemo] DBMS PDFs attached: created=${pdfRes.createdCount}, updated=${pdfRes.updatedCount}`
+      );
+    }
 
     // 5. Published Quizzes (idempotent check by { organizationId, courseId, title })
     const quizByKey = new Map();

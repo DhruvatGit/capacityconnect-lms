@@ -2,3 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Hide native Edge/Chromium password reveal & clear controls so custom eye toggles do not duplicate */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+

@@ -15,7 +15,6 @@ export default function InstructorCoursesPage({
   error,
   onRetry,
   onOpenCreateModal,
-  onSeedDemo,
   onDeleteCourse,
   onEditCourse,
 }) {
@@ -142,20 +141,17 @@ export default function InstructorCoursesPage({
       ) : ownedCourses.length === 0 ? (
         <EmptyState
           onAddCourse={onOpenCreateModal}
-          onSeedDemo={onSeedDemo}
-          showSeedDemo={!isInstructor}
           title={isInstructor ? "You haven't created any courses yet" : 'No courses found'}
           description={
             isInstructor
               ? 'Courses you create or own will appear here. Create your first course to add modules, study materials, and quizzes.'
-              : 'No courses exist in your organization yet. Create a course or populate demonstration courses.'
+              : 'No courses exist in your organization yet. Create your first course to add modules, study materials, and quizzes.'
           }
           actionLabel="Create Course"
         />
       ) : filteredCourses.length === 0 ? (
         <EmptyState
           onAddCourse={onOpenCreateModal}
-          showSeedDemo={false}
           onResetFilters={handleResetFilters}
           title="No matching courses found"
           description={`No courses match "${searchTerm || selectedCategory}". Try clearing your filters or creating a new course.`}

@@ -806,11 +806,17 @@ export default function InstructorCourseDetailPage({ onEditCourse, coursesVersio
                 type="button"
                 onClick={async () => {
                   const nextPub = !(course.isPublished !== false);
-                  const res = await updateCourse(id, { isPublished: nextPub });
-                  if (res?.success) {
-                    setCourse((prev) => ({ ...prev, isPublished: nextPub }));
-                    setSaveMsg(nextPub ? 'Published' : 'Set to Draft');
-                    setTimeout(() => setSaveMsg(''), 2000);
+                  try {
+                    const res = await updateCourse(id, { isPublished: nextPub });
+                    if (res?.success) {
+                      setCourse((prev) => ({ ...prev, isPublished: nextPub }));
+                      setSaveMsg(nextPub ? 'Published' : 'Set to Draft');
+                      setTimeout(() => setSaveMsg(''), 2000);
+                    } else {
+                      setSaveMsg(res?.message || 'Failed to update status');
+                    }
+                  } catch (err) {
+                    setSaveMsg(err.response?.data?.message || err.message || 'Failed to update status');
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${

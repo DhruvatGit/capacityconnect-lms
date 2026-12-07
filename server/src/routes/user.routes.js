@@ -6,6 +6,7 @@ import {
   updateUser,
   deactivateUser,
   activateUser,
+  deleteUser,
 } from '../controllers/user.controller.js';
 
 const router = Router();
@@ -17,5 +18,6 @@ router.post('/', createUser);
 router.put('/:id', updateUser);
 router.patch('/:id/deactivate', deactivateUser);
 router.patch('/:id/activate', activateUser);
+router.delete('/:id', deleteUser);
 
 export default router;

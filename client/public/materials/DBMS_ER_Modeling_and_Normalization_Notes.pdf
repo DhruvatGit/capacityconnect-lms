@@ -1,0 +1,90 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 4960 >>
+stream
+q 0.19 0.22 0.45 rg 52 670 508 76 re f Q
+BT /F2 8.5 Tf 0.78 0.84 0.98 rg 1 0 0 1 68 724 Tm (DBMS CORE REFERENCE GUIDE) Tj ET
+BT /F2 14.5 Tf 1 1 1 rg 1 0 0 1 68 705 Tm (ER Modeling & Database Normalization \(1NF - BCNF\) Notes) Tj ET
+BT /F1 8.5 Tf 0.86 0.90 0.99 rg 1 0 0 1 68 677 Tm (Course: Database Management Systems \(DBMS\)   |   Author: Ekata Mukewar) Tj ET
+BT /F2 12 Tf 0.16 0.20 0.42 rg 1 0 0 1 52 648 Tm (1. Entity-Relationship \(ER\) Modeling Fundamentals) Tj ET
+q 0.8 w 0.78 0.82 0.94 RG 52 642 m 560 642 l S Q
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 627 Tm (Entity-Relationship modeling captures real-world business objects \(Entities\), their) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 613 Tm (properties \(Attributes\), and associations \(Relationships\) before mapping to relational) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 599 Tm (tables.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 581 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 581 Tm (Strong vs. Weak Entities: A strong entity has its own Primary Key \(e.g.,) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 567 Tm (Student_ID\), while a weak entity depends on an owner entity and uses a partial key) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 553 Tm (+ foreign key.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 539 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 539 Tm (Primary Key \(PK\): Uniquely identifies each tuple in a relation and cannot be NULL.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 525 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 525 Tm (Foreign Key \(FK\): References the Primary Key of another relation to enforce) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 511 Tm (referential integrity across tables.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 497 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 497 Tm (Cardinality Constraints: 1:1 \(One-to-One\), 1:N \(One-to-Many\), and M:N \(Many-to-Many) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 483 Tm (resolved via a junction table\).) Tj ET
+BT /F2 12 Tf 0.16 0.20 0.42 rg 1 0 0 1 52 459 Tm (2. Functional Dependencies & Normal Forms \(1NF to BCNF\)) Tj ET
+q 0.8 w 0.78 0.82 0.94 RG 52 453 m 560 453 l S Q
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 438 Tm (Normalization systematically eliminates insertion, update, and deletion anomalies by) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 52 424 Tm (decomposing relations based on functional dependencies \(X -> Y\).) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 406 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 406 Tm (1NF \(First Normal Form\): Every attribute holds atomic \(indivisible\) values; no) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 392 Tm (repeating groups or nested arrays.) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 378 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 378 Tm (2NF \(Second Normal Form\): Relation is in 1NF and has no partial dependencies \(no) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 364 Tm (non-prime attribute depends on a proper subset of a composite candidate key\).) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 350 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 350 Tm (3NF \(Third Normal Form\): Relation is in 2NF and has no transitive dependencies \(for) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 336 Tm (every X -> Y, either X is a superkey or Y is a prime attribute\).) Tj ET
+BT /F2 10 Tf 0.24 0.30 0.65 rg 1 0 0 1 60 322 Tm (*) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 322 Tm (BCNF \(Boyce-Codd Normal Form\): Stronger than 3NF; for every non-trivial dependency) Tj ET
+BT /F1 10 Tf 0.18 0.22 0.29 rg 1 0 0 1 72 308 Tm (X -> Y, X must be a superkey.) Tj ET
+BT /F2 12 Tf 0.16 0.20 0.42 rg 1 0 0 1 52 284 Tm (3. Worked Decomposition Example) Tj ET
+q 0.8 w 0.78 0.82 0.94 RG 52 278 m 560 278 l S Q
+q 0.95 0.96 0.98 rg 52 168 508 105 re f Q
+q 0.84 0.87 0.92 RG 0.6 w 52 168 508 105 re S Q
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 258 Tm (Unnormalized: Enrollment\(StudentID, CourseID, StudentName, Dept, DeptHead\)) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 245 Tm (FDs: StudentID -> StudentName; CourseID -> Dept; Dept -> DeptHead) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 232 Tm (Decomposed BCNF Relations:) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 219 Tm (Students\(StudentID PK, StudentName\)) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 206 Tm (Departments\(Dept PK, DeptHead\)) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 193 Tm (Courses\(CourseID PK, Dept FK\)) Tj ET
+BT /F3 9 Tf 0.12 0.16 0.24 rg 1 0 0 1 62 180 Tm (Enrollments\(StudentID FK, CourseID FK, PRIMARY KEY\(StudentID, CourseID\)\)) Tj ET
+q 0.5 w 0.86 0.88 0.92 RG 52 42 m 560 42 l S Q
+BT /F1 8.5 Tf 0.45 0.49 0.56 rg 1 0 0 1 52 29 Tm (Capacity Connect LMS | ER Modeling & Database Normalization \(1NF - BCNF\) Notes) Tj ET
+BT /F1 8.5 Tf 0.45 0.49 0.56 rg 1 0 0 1 502 29 Tm (Page 1 of 1) Tj ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000409 00000 n 
+0000000555 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+5567
+%%EOF

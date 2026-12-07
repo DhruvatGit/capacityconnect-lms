@@ -2,7 +2,6 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus,
-  Database,
   GraduationCap,
   Briefcase,
   ShieldCheck,
@@ -15,8 +14,6 @@ import { useAuth } from '../../context/AuthContext';
 
 export default function Navbar({
   onOpenCreateModal,
-  onSeedDemo,
-  isSeeding,
   onOpenChangePassword,
 }) {
   const { isAdmin, isInstructor, canManageCourses, logout } = useAuth();
@@ -54,29 +51,17 @@ export default function Navbar({
       {/* Role-specific Header Actions */}
       <div className="flex items-center gap-2.5">
         {canManageCourses ? (
-          <>
-            <button
-              onClick={onSeedDemo}
-              disabled={isSeeding}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-colors disabled:opacity-50"
-              title="Reset or populate demo courses"
-            >
-              <Database className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden sm:inline">{isSeeding ? 'Seeding...' : 'Seed Demo Data'}</span>
-            </button>
-
-            <button
-              onClick={onOpenCreateModal}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg shadow-sm transition-all ${
-                isInstructor
-                  ? 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-emerald-600/30'
-                  : 'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-indigo-600/30'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Course</span>
-            </button>
-          </>
+          <button
+            onClick={onOpenCreateModal}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg shadow-sm transition-all ${
+              isInstructor
+                ? 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-emerald-600/30'
+                : 'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-indigo-600/30'
+            }`}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Course</span>
+          </button>
         ) : (
           <>
             <Link

@@ -17,6 +17,8 @@ import {
   ArrowRight,
   Download,
   FileCheck,
+  BookOpen,
+  Clock,
 } from 'lucide-react';
 import {
   getCourseById,
@@ -42,6 +44,8 @@ const MAT_META = {
   slides:        { label: 'Slides', color: 'bg-violet-50 text-violet-700 border-violet-200' },
   reading:       { label: 'Reading', color: 'bg-amber-50 text-amber-700 border-amber-200' },
   reference_link:{ label: 'Reference', color: 'bg-slate-100 text-slate-700 border-slate-200' },
+  pdf:           { label: 'PDF Document', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+  document:      { label: 'Document', color: 'bg-amber-50 text-amber-700 border-amber-200' },
 };
 
 function getEmbedVideoUrl(rawUrl) {
@@ -68,6 +72,143 @@ function MaterialTypeBadge({ type }) {
   const m = MAT_META[type] || MAT_META.lecture_notes;
   return (
     <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${m.color}`}>{m.label}</span>
+  );
+}
+
+function getMaterialUrl(mat) {
+  if (!mat) return '';
+  const candidates = [mat.resourceUrl, mat.url, mat.link, mat.fileUrl, mat.filePath];
+  for (const candidate of candidates) {
+    const safe = getSafeResourceUrl(candidate);
+    if (safe) return safe;
+  }
+  return '';
+}
+
+function getMaterialContent(mat) {
+  if (!mat) return '';
+  return mat.content || mat.description || mat.summary || mat.notes || '';
+}
+
+// ─── Study Material Reader Modal ──────────────────────────────────────────────
+function StudyMaterialModal({ material, onClose }) {
+  useEffect(() => {
+    if (!material) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [material, onClose]);
+
+  if (!material) return null;
+
+  const safeUrl = getMaterialUrl(material);
+  const notes = getMaterialContent(material);
+  const durationLabel =
+    material.duration || (material.durationMinutes ? `${material.durationMinutes} mins` : '');
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="study-material-modal-title"
+    >
+      <div
+        className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <MaterialTypeBadge type={material.type} />
+              {material.topic && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-600">
+                  {material.topic}
+                </span>
+              )}
+              {durationLabel && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400">
+                  <Clock className="w-3 h-3" /> {durationLabel}
+                </span>
+              )}
+            </div>
+            <h3 id="study-material-modal-title" className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+              {material.title}
+            </h3>
+            {material.createdBy && (
+              <p className="text-[11px] text-slate-500">Published by {material.createdBy}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+            aria-label="Close study material"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-4">
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+            <div className="flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="text-[11px] font-mono font-bold text-indigo-700 uppercase tracking-wider">
+                Study Notes &amp; Content
+              </span>
+            </div>
+            {notes ? (
+              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{notes}</p>
+            ) : (
+              <p className="text-xs text-slate-500 italic">
+                No additional study notes provided for this material.
+              </p>
+            )}
+          </div>
+
+          {material.hasFile && material.fileName && (
+            <div className="flex items-center justify-between gap-3 p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl">
+              <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700 font-mono">
+                <FileCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="truncate">{material.fileName}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => downloadMaterialFile(material._id, material.fileName || 'study-material')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" /> Download File
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {safeUrl && (
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open External Resource
+              </a>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition-colors ml-auto"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -230,6 +371,7 @@ export default function CourseDetailPage() {
   const [activeQuizForLesson, setActiveQuizForLesson] = useState(null); // { mIdx, lIdx }
   const [activeVideoKey, setActiveVideoKey] = useState(null);
   const [togglingLessonId, setTogglingLessonId] = useState(null);
+  const [selectedStudyMaterial, setSelectedStudyMaterial] = useState(null);
 
   useEffect(() => { fetchCourse(); }, [id]);
 
@@ -654,9 +796,22 @@ export default function CourseDetailPage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {additionalCourseMaterials.map((mat, idx) => {
-              const safeMatUrl = getSafeResourceUrl(mat.resourceUrl);
+              const safeMatUrl = getMaterialUrl(mat);
+              const matNotes = getMaterialContent(mat);
+              const handleCardOpen = () => {
+                if (safeMatUrl) {
+                  window.open(safeMatUrl, '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                setSelectedStudyMaterial(mat);
+              };
+
               return (
-                <div key={mat._id || idx} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+                <div
+                  key={mat._id || idx}
+                  onClick={handleCardOpen}
+                  className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 cursor-pointer hover:border-indigo-300 hover:shadow-sm transition-all"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <MaterialTypeBadge type={mat.type} />
@@ -667,22 +822,41 @@ export default function CourseDetailPage() {
                     {mat.duration && <span className="text-[10px] font-mono text-slate-400">{mat.duration}</span>}
                   </div>
                   <h3 className="text-sm font-bold text-slate-900">{mat.title}</h3>
-                  {mat.content && <p className="text-xs text-slate-600 leading-relaxed">{mat.content}</p>}
+                  {matNotes && <p className="text-xs text-slate-600 leading-relaxed">{matNotes}</p>}
                   <div className="flex flex-wrap items-center gap-3">
                     {mat.hasFile && (
                       <button
                         type="button"
-                        onClick={() => downloadMaterialFile(mat._id, mat.fileName || 'study-material')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          downloadMaterialFile(mat._id, mat.fileName || 'study-material');
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
                       >
                         <Download className="w-3.5 h-3.5" /> Download {mat.fileName || 'File'}
                       </button>
                     )}
-                    {safeMatUrl && (
-                      <a href={safeMatUrl} target="_blank" rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
+                    {safeMatUrl ? (
+                      <a
+                        href={safeMatUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+                      >
                         <ExternalLink className="w-3.5 h-3.5" /> Open Study Material
                       </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedStudyMaterial(mat);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" /> Open Study Material
+                      </button>
                     )}
                   </div>
                 </div>
@@ -691,6 +865,11 @@ export default function CourseDetailPage() {
           </div>
         </section>
       )}
+
+      <StudyMaterialModal
+        material={selectedStudyMaterial}
+        onClose={() => setSelectedStudyMaterial(null)}
+      />
     </div>
   );
 }

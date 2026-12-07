@@ -11,14 +11,12 @@ import {
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import EmptyState from '../../components/common/EmptyState';
 
 export default function DashboardPage({
   courses,
   loading,
   error,
   onRetry,
-  onSeedDemo,
 }) {
   // Compute aggregate stats from real courses
   const totalCourses = courses.length;
@@ -116,7 +114,10 @@ export default function DashboardPage({
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
+        <Link
+          to="/learner/analytics"
+          className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:border-indigo-300 transition-colors flex items-center gap-4"
+        >
           <div className="w-12 h-12 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
             <TrendingUp className="w-6 h-6" />
           </div>
@@ -126,7 +127,7 @@ export default function DashboardPage({
             </p>
             <p className="text-base font-bold text-indigo-600 mt-0.5">View Analytics</p>
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Error Banner if API fails */}

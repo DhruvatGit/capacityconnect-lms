@@ -19,6 +19,7 @@ import {
   getUsers,
   createUserAccount,
   updateUserAccount,
+  deleteUserAccount,
   getCourses,
   assignCourseInstructor,
   getEnrollments,
@@ -51,6 +52,7 @@ export default function AdminUsersPage({ onCoursesUpdated }) {
   // Edit user name state
   const [editingUserId, setEditingUserId] = useState(null);
   const [editUserName, setEditUserName] = useState('');
+  const [deletingUserId, setDeletingUserId] = useState(null);
 
   // Assign instructor state
   const [assignCourseId, setAssignCourseId] = useState('');
@@ -91,14 +93,29 @@ export default function AdminUsersPage({ onCoursesUpdated }) {
       const activeLearners = loadedUsers.filter((u) => u.role === 'learner' && u.isActive);
 
       if (loadedCourses.length > 0) {
-        setAssignCourseId((prev) => prev || loadedCourses[0]._id);
-        setEnrollCourseId((prev) => prev || loadedCourses[0]._id);
+        setAssignCourseId((prev) =>
+          prev && loadedCourses.some((c) => c._id === prev) ? prev : loadedCourses[0]._id
+        );
+        setEnrollCourseId((prev) =>
+          prev && loadedCourses.some((c) => c._id === prev) ? prev : loadedCourses[0]._id
+        );
+      } else {
+        setAssignCourseId('');
+        setEnrollCourseId('');
       }
       if (activeInstructors.length > 0) {
-        setAssignInstructorId((prev) => prev || activeInstructors[0].id);
+        setAssignInstructorId((prev) =>
+          prev && activeInstructors.some((u) => u.id === prev) ? prev : activeInstructors[0].id
+        );
+      } else {
+        setAssignInstructorId('');
       }
       if (activeLearners.length > 0) {
-        setEnrollLearnerId((prev) => prev || activeLearners[0].id);
+        setEnrollLearnerId((prev) =>
+          prev && activeLearners.some((u) => u.id === prev) ? prev : activeLearners[0].id
+        );
+      } else {
+        setEnrollLearnerId('');
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to load organization directory');
@@ -169,6 +186,32 @@ export default function AdminUsersPage({ onCoursesUpdated }) {
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to update name');
+    }
+  };
+
+  const handleDeleteUser = async (targetUser) => {
+    if (!targetUser || targetUser.id === currentUser?.id) return;
+    const confirmed = window.confirm(
+      `Permanently delete "${targetUser.name}" (${targetUser.email})? This removes their account, enrollments, and quiz records and cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setError('');
+    try {
+      setDeletingUserId(targetUser.id);
+      const res = await deleteUserAccount(targetUser.id);
+      if (res?.success) {
+        if (editingUserId === targetUser.id) {
+          setEditingUserId(null);
+        }
+        showSuccess(res.message || `${targetUser.name} deleted permanently`);
+        await loadData();
+        if (onCoursesUpdated) onCoursesUpdated();
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to delete user');
+    } finally {
+      setDeletingUserId(null);
     }
   };
 
@@ -456,27 +499,41 @@ export default function AdminUsersPage({ onCoursesUpdated }) {
                           </button>
 
                           {!isSelf && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleActive(u)}
-                              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-lg ${
-                                u.isActive
-                                  ? 'text-rose-600 hover:bg-rose-50'
-                                  : 'text-emerald-700 hover:bg-emerald-50'
-                              }`}
-                            >
-                              {u.isActive ? (
-                                <>
-                                  <UserX className="w-3 h-3" />
-                                  <span>Deactivate</span>
-                                </>
-                              ) : (
-                                <>
-                                  <UserCheck className="w-3 h-3" />
-                                  <span>Activate</span>
-                                </>
-                              )}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(u)}
+                                className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-lg ${
+                                  u.isActive
+                                    ? 'text-rose-600 hover:bg-rose-50'
+                                    : 'text-emerald-700 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {u.isActive ? (
+                                  <>
+                                    <UserX className="w-3 h-3" />
+                                    <span>Deactivate</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="w-3 h-3" />
+                                    <span>Activate</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={deletingUserId === u.id}
+                                onClick={() => handleDeleteUser(u)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 rounded-lg disabled:opacity-50"
+                                title={`Delete ${u.name}`}
+                                aria-label={`Delete ${u.name}`}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{deletingUserId === u.id ? 'Deleting...' : 'Delete'}</span>
+                              </button>
+                            </>
                           )}
                         </td>
                       </tr>

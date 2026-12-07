@@ -412,7 +412,7 @@ export default function LearnerQuizzesPage({ courses = [] }) {
           <ClipboardCheck className="w-8 h-8 text-slate-400 mx-auto mb-2" />
           <p className="text-sm font-semibold text-slate-800">No quizzes available for this filter</p>
           <p className="text-xs text-slate-500 mt-1">
-            Switch to the Instructor Portal to create new quizzes, or clear the course filter.
+            No quizzes have been published for the selected course yet, or try clearing the course filter.
           </p>
         </div>
       ) : (
