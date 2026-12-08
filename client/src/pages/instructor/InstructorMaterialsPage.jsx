@@ -7,7 +7,12 @@ import {
   X,
   FileText,
 } from 'lucide-react';
-import { getMaterials, createMaterial, deleteMaterial } from '../../services/api';
+import {
+  getMaterials,
+  createMaterial,
+  createMaterialUploadUrl,
+  deleteMaterial,
+} from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import StudyMaterialCard from '../../components/course/StudyMaterialCard';
@@ -16,10 +21,20 @@ import {
   doesMaterialMatchCourse,
 } from '../../utils/materials';
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read selected file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function InstructorMaterialsPage({ courses = [] }) {
   const [searchParams] = useSearchParams();
   const preselectedCourseId = searchParams.get('courseId') || '';
   const fileInputRef = useRef(null);
+  const [selectedFile, setSelectedFile] = useState(null);
 
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,22 +44,19 @@ export default function InstructorMaterialsPage({ courses = [] }) {
   const [filterCourseId, setFilterCourseId] = useState(
     () => preselectedCourseId || 'all'
   );
-
-  const [form, setForm] = useState(() => ({
-    title: '',
-    courseId:
-      preselectedCourseId ||
-      (courses.length > 0 ? extractCourseIdentifier(courses[0]) : ''),
-    topic: '',
-    type: 'lecture_notes',
-    content: '',
-    resourceUrl: '',
-    durationMinutes: 15,
-    fileName: '',
-    fileData: '',
-    mimeType: '',
-  }));
-
+const [form, setForm] = useState(() => ({
+  title: '',
+  courseId:
+    preselectedCourseId ||
+    (courses.length > 0 ? extractCourseIdentifier(courses[0]) : ''),
+  topic: '',
+  type: 'lecture_notes',
+  content: '',
+  resourceUrl: '',
+  durationMinutes: 15,
+  fileName: '',
+  mimeType: '',
+}));
   useEffect(() => {
     fetchMaterials();
   }, []);
@@ -84,81 +96,159 @@ export default function InstructorMaterialsPage({ courses = [] }) {
   };
 
   const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const file = e.target.files?.[0];
+  if (!file) return;
 
-    if (file.size > 10 * 1024 * 1024) {
-      setError('File size cannot exceed 10 MB.');
-      return;
-    }
+  if (file.size > 10 * 1024 * 1024) {
+    setError('File size cannot exceed 10 MB.');
+    e.target.value = '';
+    return;
+  }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const isPdf = file.name.toLowerCase().endsWith('.pdf');
-      setForm((prev) => ({
-        ...prev,
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        fileData: String(reader.result || ''),
-        type: isPdf ? 'pdf' : 'document',
-        title: prev.title || file.name.replace(/\.[^/.]+$/, ''),
-      }));
-      setError('');
-    };
-    reader.onerror = () => {
-      setError('Failed to read selected file.');
-    };
-    reader.readAsDataURL(file);
-  };
+  setSelectedFile(file);
 
+  const isPdf = file.name.toLowerCase().endsWith('.pdf');
+
+  setForm((prev) => ({
+    ...prev,
+    fileName: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    type: isPdf ? 'pdf' : 'document',
+    title: prev.title || file.name.replace(/\.[^/.]+$/, ''),
+  }));
+
+  setError('');
+};
   const clearSelectedFile = () => {
-    setForm((prev) => ({ ...prev, fileName: '', fileData: '', mimeType: '' }));
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  };
+  setSelectedFile(null);
+
+  setForm((prev) => ({
+    ...prev,
+    fileName: '',
+    mimeType: '',
+  }));
+
+  if (fileInputRef.current) {
+    fileInputRef.current.value = '';
+  }
+};
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSuccessMsg('');
+  e.preventDefault();
+  setError('');
+  setSuccessMsg('');
 
-    if (!form.title.trim() || !form.courseId || !form.topic.trim()) {
-      setError('Please provide a material title, course, and topic tag.');
-      return;
-    }
+  if (!form.title.trim() || !form.courseId || !form.topic.trim()) {
+    setError('Please provide a material title, course, and topic tag.');
+    return;
+  }
 
-    const selectedCourse = courses.find(
-      (c) => extractCourseIdentifier(c) === String(form.courseId)
-    );
+  const selectedCourse = courses.find(
+    (c) => extractCourseIdentifier(c) === String(form.courseId)
+  );
 
-    try {
-      setSubmitting(true);
-      const res = await createMaterial({
-        ...form,
-        courseTitle: selectedCourse ? selectedCourse.title : 'Course Curriculum',
+  try {
+    setSubmitting(true);
+
+    let blobPathname = '';
+    let fileData = '';
+    let resolvedMimeType = form.mimeType;
+
+    // Step 1: Upload selected file to private Vercel Blob when available,
+    // or fall back to local upload payload in local development without Blob credentials.
+    if (selectedFile) {
+      const uploadResponse = await createMaterialUploadUrl({
+        courseId: form.courseId,
+        fileName: selectedFile.name,
+        fileSize: selectedFile.size,
       });
-      if (res?.success) {
-        setSuccessMsg(`Added "${res.data.title}" to ${res.data.courseTitle}.`);
-        setForm((prev) => ({
-          ...prev,
-          title: '',
-          topic: '',
-          content: '',
-          resourceUrl: '',
-          durationMinutes: 15,
-          fileName: '',
-          fileData: '',
-          mimeType: '',
-        }));
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        await fetchMaterials();
-        setTimeout(() => setSuccessMsg(''), 5000);
+
+      if (!uploadResponse?.success || !uploadResponse.data) {
+        throw new Error(
+          uploadResponse?.message || 'Failed to prepare file upload.'
+        );
       }
-    } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Failed to add study material');
-    } finally {
-      setSubmitting(false);
+
+      const { storage, uploadUrl, pathname, mimeType } = uploadResponse.data;
+      if (mimeType) {
+        resolvedMimeType = mimeType;
+      }
+
+      if (storage === 'local' || !uploadUrl) {
+        fileData = await readFileAsDataUrl(selectedFile);
+      } else {
+        const uploadResult = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': resolvedMimeType || 'application/octet-stream',
+          },
+          body: selectedFile,
+        });
+
+        if (!uploadResult.ok) {
+          let errDetail = '';
+          try {
+            const errBody = await uploadResult.text();
+            if (errBody) {
+              const parsed = JSON.parse(errBody);
+              errDetail = parsed?.error?.message || parsed?.message || '';
+            }
+          } catch {
+            // Ignore non-JSON error responses from storage
+          }
+          throw new Error(
+            errDetail || 'File upload to secure storage failed.'
+          );
+        }
+
+        blobPathname = pathname;
+      }
     }
-  };
+
+    // Step 2: Save material details in MongoDB
+    const res = await createMaterial({
+      ...form,
+      mimeType: resolvedMimeType,
+      blobPathname,
+      fileData,
+      courseTitle: selectedCourse
+        ? selectedCourse.title
+        : 'Course Curriculum',
+    });
+
+    if (res?.success) {
+      setSuccessMsg(`Added "${res.data.title}" to ${res.data.courseTitle}.`);
+
+      setForm((prev) => ({
+        ...prev,
+        title: '',
+        topic: '',
+        content: '',
+        resourceUrl: '',
+        durationMinutes: 15,
+        fileName: '',
+        mimeType: '',
+      }));
+
+      setSelectedFile(null);
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+
+      await fetchMaterials();
+      setTimeout(() => setSuccessMsg(''), 5000);
+    }
+  } catch (err) {
+    setError(
+      err.response?.data?.message ||
+      err.message ||
+      'Failed to add study material'
+    );
+  } finally {
+    setSubmitting(false);
+  }
+};
 
   const handleDelete = async (id) => {
     try {

@@ -196,6 +196,11 @@ export const getMaterials = async (params = {}) => {
   return response.data;
 };
 
+export const createMaterialUploadUrl = async (payload) => {
+  const response = await api.post('/materials/upload-url', payload);
+  return response.data;
+};
+
 export const createMaterial = async (materialData) => {
   const response = await api.post('/materials', materialData);
   return response.data;
